@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.5.0](https://github.com/ullbergm/trainer-engine/compare/v2.4.0...v2.5.0) (2026-12-06)
+
+
+### Features
+
+* bottom tab bar on phones and wider panel layouts on desktop ([f02294d](https://github.com/ullbergm/trainer-engine/commit/f02294df08781d326499c4c585ea5fe30eb1352a))
+
 ## [2.4.0](https://github.com/ullbergm/trainer-engine/compare/v2.3.1...v2.4.0) (2026-12-06)
 
 
