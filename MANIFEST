@@ -18,6 +18,8 @@ js/storage.js
 css/engine.css
 sw.js
 tests/validate-bank.js
+tests/bank-checks.js
+tests/bank-checks-test.js
 tests/fsrs-test.js
 tests/readiness-test.js
 tests/plant-session.js
