@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.5.1](https://github.com/ullbergm/trainer-engine/compare/v2.5.0...v2.5.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* open the About page when the app loads straight at it ([aa66ec9](https://github.com/ullbergm/trainer-engine/commit/aa66ec9dda4d27f0f0aadaf7ecad4719cfc32312))
+
 ## [2.5.0](https://github.com/ullbergm/trainer-engine/compare/v2.4.0...v2.5.0) (2026-12-06)
 
 
