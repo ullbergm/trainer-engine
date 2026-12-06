@@ -1,3 +1,8 @@
+# One pull request a week per ecosystem rather than one per package: every
+# bump runs the same CI, so batching them costs nothing in safety and saves a
+# queue of near-identical pull requests across seven repos. Security updates
+# are not grouped and still arrive on their own, as soon as there is a fix.
+# Synced from the trainer-engine repo; do not edit in an app repo.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -6,9 +11,15 @@ updates:
       interval: weekly
     commit-message:
       prefix: "chore"
+    groups:
+      actions:
+        patterns: ["*"]
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
     commit-message:
       prefix: "chore"
+    groups:
+      npm:
+        patterns: ["*"]
