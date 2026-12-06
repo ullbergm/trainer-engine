@@ -150,6 +150,27 @@ button.danger { border-color: var(--bad); color: var(--bad); background: transpa
 /* quiz */
 .quiz .meta { display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 0.9rem; }
 .quiz .section { margin-left: auto; text-transform: uppercase; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; }
+/* Star: the reader's own "come back to this" mark, on a question and on a
+   Browse row. Outlined until set, then filled with the second accent. */
+.star {
+  flex: none;
+  display: inline-flex;
+  padding: 3px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.star svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.star:hover { color: var(--text); }
+.star.on { color: var(--accent2); }
+.star.on svg { fill: currentColor; }
+.qdetail .star { float: right; margin: -2px 0 0 8px; }
+/* Exam clock, beside the question count. Tabular figures so the digits do
+   not shuffle sideways each second. */
+.timer { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--text); }
+.timer.low { color: var(--bad); }
 .badge {
   padding: 2px 10px;
   border-radius: 6px;
@@ -336,6 +357,10 @@ a.report:hover { color: var(--accent); }
 .missitem .you { color: var(--bad); font-size: 0.9rem; }
 .missitem .ans { color: var(--ok); font-size: 0.9rem; }
 .missitem .ex { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+.examtime { color: var(--muted); font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.timeup { color: var(--bad); font-size: 0.9rem; }
+.timedopt { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 0.95rem; }
+.timedopt input { accent-color: var(--accent); }
 
 /* browse */
 .browse details { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin: 6px 0; box-shadow: var(--shadow); }
@@ -345,6 +370,35 @@ a.report:hover { color: var(--accent); }
 .browse .qrow small { color: var(--muted); }
 .qdetail { padding: 6px 0 4px 12px; color: var(--muted); }
 .qdetail strong { color: var(--ok); }
+/* search box and status filters above the bank */
+.browsebar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 10px; }
+.browsebar input[type="search"] {
+  flex: 1 1 220px;
+  min-width: 0;
+  font: inherit;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+}
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--muted);
+  cursor: pointer;
+}
+.chip:hover { border-color: var(--accent); }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+/* matches as one flat card, each row carrying the section it came from */
+.browse .results { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 4px 14px; box-shadow: var(--shadow); }
+.browse .results .qrow:first-child { border-top: none; }
 
 /* stats */
 table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin: 8px 0 16px; box-shadow: var(--shadow); }
@@ -386,6 +440,24 @@ td { font-variant-numeric: tabular-nums; }
 .rfill.low { background: var(--warn); }
 .rmark { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); opacity: 0.5; }
 .rpct { font-size: 0.9rem; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+/* small inline action in a table row: "Study" beside a section */
+button.mini, .hint button {
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--accent);
+  cursor: pointer;
+  white-space: nowrap;
+}
+button.mini:hover, .hint button:hover { border-color: var(--accent); }
+.readiness small + button.mini { margin-left: 6px; }
+.stats .group td:last-child { text-align: right; }
+.ranout { color: var(--bad); white-space: nowrap; }
+.backupnudge a { color: var(--accent); }
 
 /* new-version toast */
 .toast {
