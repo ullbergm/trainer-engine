@@ -68,6 +68,13 @@ An app repo carries only what names its exam:
   removed at boot. `render` receives `{ view, $, esc, go, cfg, data, save,
   toast }`. Buttons in module markup take the `btn` class to pick up engine
   button styling.
+- **Tabs on a phone** — the nav links in `index.html` are listed once, in the
+  order a wide screen shows them. Below 640px the engine moves them to a bar
+  along the bottom: Home, Study, Exam and Stats, plus "More", which opens
+  every other tab (an app's own included) as a list. Nothing in the app
+  changes for this.
+- **Wide screens** — a view an app registers gets the 720px reading column.
+  The `panel` class gives module markup the engine's card.
 - **Saved data for app views** — `data('my-view')` returns the module's own
   object inside the engine's saved state, created empty on first use; set
   fields on it and call `save()`. Keep a module's settings and progress there

@@ -178,7 +178,10 @@ const TestSuite = (() => {
     nav('home');
     t('home projects a score per studiable test',
       qa('.home .readiness .rrow').length === STUDIABLE.length);
-    t('projection reads as a percentage', /^\d{1,3}%$/.test(q('.home .rpct').textContent.trim()));
+    // A test under a fifth studied shows how many questions have been seen
+    // in place of a projection, so either reading is a valid row here.
+    t('each row reads as a projection or a count of questions seen',
+      qa('.home .rpct').every(e => /^(\d{1,3}%|\d+\/\d+)$/.test(e.textContent.trim())));
     // The first studied question of the run belongs to some test; that test's
     // projection must have moved off the guess-rate floor an untouched one
     // sits at. A handful of cards moves the pool mean by a fraction of a
@@ -186,21 +189,50 @@ const TestSuite = (() => {
     // away, so the lift is asserted on the projection itself and the rendered
     // number is checked against the same projection.
     const liftedTest = TESTS.find(tst => tst.sections.includes(secKey(bank1)));
-    const liftedRow = qa('.home .rrow')
-      .find(r => r.querySelector('.rname').textContent === liftedTest.name);
     const liftedProj = Readiness.project(
       QUESTION_BANK.filter(x => liftedTest.sections.includes(secKey(x))),
       Store.load().cards, Date.now(), Infinity);
     t('studied cards lift the projection off the guess rate',
       liftedProj.expected > Readiness.GUESS);
-    t('the rendered projection is the one the memory model computes',
-      parseInt(liftedRow.querySelector('.rpct').textContent, 10)
-      === Math.round(liftedProj.expected * 100));
     t('home sorts the weakest test first', (() => {
-      const p = qa('.home .rpct').map(e => parseInt(e.textContent, 10));
+      const name = e => e.querySelector('.rname').textContent;
+      const expected = tst => Readiness.project(
+        QUESTION_BANK.filter(x => tst.sections.includes(secKey(x))),
+        Store.load().cards, Date.now(), Infinity).expected;
+      const p = qa('.home .rrow').map(r => expected(STUDIABLE.find(tst => tst.name === name(r))));
       return p.every((v, i) => i === 0 || p[i - 1] <= v);
     })());
-    t('pass mark is drawn on the bar', q('.home .rmark').style.left === PASS_PCT + '%');
+    t('home offers a session on the weakest section', !!q('.home .weakest button[data-focus]'));
+    // Too early to call: the row counts questions seen, in place of a red
+    // percentage that is mostly the guess rate. Then enough of the test is
+    // marked studied to cross the line, and the projection takes its place.
+    {
+      const pool = QUESTION_BANK.filter(x => liftedTest.sections.includes(secKey(x)));
+      const cards = Store.load().cards;
+      const seen = () => pool.filter(x => cards[x.id] && cards[x.id].lastReview).length;
+      const need = Math.ceil(pool.length * 0.2);
+      const row = () => qa('.home .rrow')
+        .find(r => r.querySelector('.rname').textContent === liftedTest.name);
+      t('a barely studied test counts questions seen in place of a projection',
+        seen() >= need || row().querySelector('.rpct').textContent.trim() === `${seen()}/${pool.length}`);
+      const model = cards[bank1.id];
+      const planted = pool.filter(x => !(cards[x.id] && cards[x.id].lastReview)).slice(0, need);
+      const before = planted.map(x => cards[x.id]);
+      planted.forEach(x => { cards[x.id] = { ...model }; });
+      nav('stats');
+      nav('home');
+      const proj = Readiness.project(pool, cards, Date.now(), Infinity);
+      t('the rendered projection is the one the memory model computes',
+        parseInt(row().querySelector('.rpct').textContent, 10) === Math.round(proj.expected * 100)
+        && /%$/.test(row().querySelector('.rpct').textContent.trim()));
+      t('pass mark is drawn on the bar', row().querySelector('.rmark').style.left === PASS_PCT + '%');
+      planted.forEach((x, i) => {
+        if (before[i]) cards[x.id] = before[i];
+        else delete cards[x.id];
+      });
+      nav('stats');
+      nav('home');
+    }
 
     // --- stats & browse & settings render ---
     nav('stats');
@@ -209,7 +241,7 @@ const TestSuite = (() => {
     t('readiness table has a row per test',
       qa('.stats .readiness tr').length === STUDIABLE.length + 1); // + the header row
     t('readiness reports odds of passing',
-      /(<1%|>99%|\d{1,3}%)/.test(qa('.stats .readiness td')[2].textContent));
+      /(<1%|>99%|\d{1,3}%|too early)/.test(qa('.stats .readiness td')[2].textContent));
     t('multi-section tests name their weakest section',
       !TESTS.some(tst => tst.sections.length > 1)
       || new RegExp('weakest: .*' + SEC_WORD + ' \\S').test(q('.stats .readiness').textContent));
@@ -483,8 +515,8 @@ const TestSuite = (() => {
     t('one correct answer is not enough to retire a miss', toFix() === 1);
     drill();
     t('two correct answers in a row empty the pool', toFix() === 0);
-    t('practice button disabled with an empty pool',
-      q('.home button[data-view="misses"]').disabled);
+    t('practice button goes away with an empty pool',
+      !q('.home button[data-view="misses"]'));
 
     // --- starring a question, and the session and search that find it ---
     Store.reset();
@@ -653,6 +685,36 @@ const TestSuite = (() => {
     Store.reset();
     t('reset clears app module data and stars',
       !Object.keys(Store.load().app).length && !Store.load().starred.length);
+
+    // --- a first visit, and the navigation ---
+    nav('home');
+    t('a first visit gets the start-here card in place of the tiles',
+      !!q('.home .welcome') && !q('.home .tile'));
+    t('the start-here card still leads to a study session',
+      !q('.home button[data-view="study"]').disabled);
+    nav('stats');
+    t('charts with nothing to draw say so',
+      !q('.stats .history') && !q('.stats .forecast') && qa('.stats .hint.empty').length === 2);
+    t('section tables label their cells for the stacked phone layout',
+      qa('.stats table.stack td[data-label]').length > 0);
+    const more = q('nav .navmore');
+    t('tabs are wrapped for the phone layout', qa('nav .tabs a').length === qa('nav a').length);
+    t('only the tabs beyond the main four fold behind More',
+      !!more === qa('nav a.tab-more').length > 0 && qa('nav a.tab-main').length <= 4);
+    if (more) {
+      more.click();
+      t('More opens the folded tabs',
+        q('nav .tabs').classList.contains('open') && more.getAttribute('aria-expanded') === 'true');
+      const folded = q('nav a.tab-more');
+      folded.click();
+      t('choosing a folded tab closes the sheet and marks More',
+        !q('nav .tabs').classList.contains('open') && more.classList.contains('active')
+        && more.getAttribute('aria-expanded') === 'false');
+      nav('home');
+      t('More is unmarked on a main tab', !more.classList.contains('active'));
+    }
+    nav('settings');
+    t('the clear button only shows with an exam date set', q('#cleardate').hidden);
 
     // --- about page ---
     nav('about');
