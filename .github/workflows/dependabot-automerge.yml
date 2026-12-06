@@ -6,10 +6,27 @@
 # required status checks; without them GitHub would merge at once, before CI
 # has run, and the job fails instead.
 #
-# Uses the default token because a Dependabot-triggered workflow cannot read
-# repository secrets. A merge made by that token does not fire push workflows,
-# which is fine: Dependabot only writes `chore` commits, which never cut a
-# release on their own, and the next Release run on main picks them up.
+# Which token enables it matters, because GitHub merges as whoever did. The
+# default GITHUB_TOKEN can never be granted the `workflows` permission, so a
+# merge made in its name is refused for any pull request that edits a file
+# under .github/workflows/ — which is every GitHub Actions bump. GitHub does
+# not report that: it enables auto-merge, waits for the checks, and then
+# quietly switches auto-merge off again, leaving the pull request open with
+# every check green. So:
+#
+#   - With an AUTOMERGE_TOKEN secret, that token is used for everything. It
+#     must be a Dependabot secret (Settings > Secrets and variables >
+#     Dependabot), not an Actions secret: a workflow Dependabot triggers reads
+#     only that store. A classic PAT needs the `repo` and `workflow` scopes; a
+#     fine-grained one needs read and write on Contents, Pull requests and
+#     Workflows.
+#   - Without it, the default token still handles every pull request it can
+#     (npm bumps), and one that touches a workflow is left for a human, with a
+#     comment saying why instead of an auto-merge that would silently lapse.
+#
+# A merge made by the default token does not fire push workflows, which is
+# fine: Dependabot only writes `chore` commits, which never cut a release on
+# their own, and the next Release run on main picks them up.
 # Synced from the trainer-engine repo; do not edit in an app repo.
 name: dependabot-automerge
 
@@ -28,7 +45,8 @@ jobs:
     steps:
       - name: Enable auto-merge once the required checks pass
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN || github.token }}
+          HAS_PAT: ${{ secrets.AUTOMERGE_TOKEN != '' }}
           PR: ${{ github.event.pull_request.number }}
           BASE: ${{ github.event.pull_request.base.ref }}
         run: |
@@ -37,5 +55,12 @@ jobs:
               | grep -qx required_status_checks; then
             echo "::error::$BASE has no required status checks, so auto-merge would merge before CI runs. Add the protect-main ruleset first."
             exit 1
+          fi
+          if [ "$HAS_PAT" != "true" ] \
+              && gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename' \
+                | grep -q '^\.github/workflows/'; then
+            echo "::warning::This pull request edits a workflow file, which the default token is not allowed to merge. Merge it by hand, or add an AUTOMERGE_TOKEN Dependabot secret."
+            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "This bump edits a workflow file, and the default \`GITHUB_TOKEN\` is never allowed to merge those, so auto-merge was not enabled: it would have been switched off again without a word once the checks passed. Merge this by hand when the checks are green. To have these merge on their own, add a Dependabot secret named \`AUTOMERGE_TOKEN\` holding a token with the \`repo\` and \`workflow\` scopes."
+            exit 0
           fi
           gh pr merge --merge --auto "$PR" --repo "$GITHUB_REPOSITORY"

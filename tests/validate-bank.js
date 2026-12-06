@@ -4,6 +4,7 @@
  * Synced from the trainer-engine repo; do not edit in an app repo. */
 const fs = require('fs');
 const path = require('path');
+const { numericTell } = require('./bank-checks.js');
 
 // Load the app's whole data/ directory the way the page does: the bank first,
 // the page maps and any other data files next, the exam config (which reads
@@ -287,6 +288,25 @@ console.log(`${QUESTION_BANK.length} questions, answer positions ${positions.joi
 console.log(`answer-length: correct is uniquely longest in ${pct(longestCorrect)}%, uniquely shortest in ${pct(shortestCorrect)}% (chance ~25%)`);
 if (pct(longestCorrect) > 35) {
   console.warn('WARN correct answers skew long; "pick the longest" beats chance. Rebalance before it grows.');
+}
+
+// Numeric tell: every choice is a figure and the right one is far more exact
+// than the rest (371 among 100, 250 and 500) or far rounder. Either way the
+// answer can be picked without knowing it. A warning, not an error: a
+// published figure is what it is, and the fix is usually to restate the
+// distractors at the answer's precision (348, 371, 396, 412), which is the
+// author's call. A verbatim pool reproduces its source's choices, so there
+// is nothing to restate and it sits out, as does a generated drill, whose
+// figures are redrawn on every visit.
+if (!EXAM_CONFIG.verbatimPool) {
+  const tells = QUESTION_BANK.filter(q => !q.drill && numericTell(q));
+  if (tells.length) {
+    console.warn(`WARN ${tells.length} question${tells.length === 1 ? '' : 's'} can be answered from `
+      + 'the shape of the numbers alone (the right figure is the only exact one, or the only round one):');
+    tells.slice(0, 25).forEach(q => console.warn(
+      `  ${q.id}: ${q.choices[q.answer]} among ${q.choices.filter((_, i) => i !== q.answer).join(', ')}`));
+    if (tells.length > 25) console.warn(`  ...and ${tells.length - 25} more`);
+  }
 }
 
 // Near-duplicate stems: two authored questions that ask the same thing in

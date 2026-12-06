@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Trainer tests</title></head>
+<body>
+<!-- Thin app-owned shell around the synced engine browser suite: the
+     fixture's nav and script list, then tests/engine-suite.js drives the
+     real app. Keep the nav in step with index.html; tests/validate-bank.js
+     enforces it. -->
+<nav>
+  <a href="#home" data-view="home" class="active">Home</a>
+  <a href="#study" data-view="study">Study</a>
+  <a href="#misses" data-view="misses">Misses</a>
+  <a href="#exam" data-view="exam">Exam</a>
+  <a href="#browse" data-view="browse">Browse</a>
+  <a href="#stats" data-view="stats">Stats</a>
+  <a href="#notes" data-view="notes">Notes</a>
+  <a href="#settings" data-view="settings">Settings</a>
+  <a href="#about" data-view="about">About</a>
+</nav>
+<main id="view"></main>
+<div id="testlog"></div>
+<script src="../data/questions.js"></script>
+<script src="../data/pages.js"></script>
+<script src="../data/exam-config.js"></script>
+<script src="plant-session.js"></script>
+<script src="../js/notes-view.js"></script>
+<script src="../js/fsrs.js"></script>
+<script src="../js/readiness.js"></script>
+<script src="../js/storage.js"></script>
+<script src="../js/app.js"></script>
+<script src="engine-suite.js"></script>
+<script src="app-suite.js"></script>
+<script>TestSuite.flush();</script>
+</body>
+</html>

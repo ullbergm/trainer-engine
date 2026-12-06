@@ -55,24 +55,69 @@ An app repo carries only what names its exam:
   section reads in prose, default `ch.`), `requireExplanations: false`,
   `verbatimPool` + `allowDuplicateChoices` (banks reproduced from published
   pools), `coverageIntroHTML` + `showCoverage`, `licenses` (About reference
-  table, with `title`).
+  table, with `title`). An entry in `exams` may carry `minutes`, the real
+  sitting's time limit for its full `count` of questions: the mock exam then
+  runs against a countdown, ends when it reaches zero with the unanswered
+  questions marked wrong, and reports the time taken. Readers can turn the
+  clock off on the exam screen.
 - **Capability modules** — a script loaded before `js/app.js` may attach
   `self.Problems` (calculation-drill generator) and `self.Calculator`
   (on-screen calculator); without them every drill code path is a no-op.
 - **`self.APP_VIEWS`** — `{ name: render }` registers extra routed views; a
   matching nav tab routes like a built-in one, and tabs with no route are
-  removed at boot. `render` receives `{ view, $, esc, go, cfg }`. Buttons in
-  module markup take the `btn` class to pick up engine button styling.
+  removed at boot. `render` receives `{ view, $, esc, go, cfg, data, save,
+  toast }`. Buttons in module markup take the `btn` class to pick up engine
+  button styling.
+- **Saved data for app views** — `data('my-view')` returns the module's own
+  object inside the engine's saved state, created empty on first use; set
+  fields on it and call `save()`. Keep a module's settings and progress there
+  rather than in a `localStorage` key of its own, which Export, Import and
+  Reset would never see. `toast('Saved.')` shows a notice that dismisses
+  itself.
 
 ## Development
 
 ```
 npm ci
 npm run lint
-npm test
+npm test              # unit tests, then the fixture app's bank validation
+npm run test:browser  # the browser suite against the fixture app
+npm run serve         # the fixture app at http://127.0.0.1:8090/
 ```
 
+### The fixture app
+
 Bank validation (`tests/validate-bank.js`) and the browser suite
-(`tests/engine-suite.js` inside each app's `tests/test.html`) need an app's
-data, so they run in the app repos — locally via that repo's `npm test` /
-`npm run test:browser`, and in CI on every sync PR.
+(`tests/engine-suite.js`, run inside an app's `tests/test.html`) need an app's
+data, and the engine has none of its own. `fixture/` holds the app-owned half
+of a trainer for a made-up exam: a 30-question bank, an exam config, a theme,
+the page and test shells, and one app view. `tools/build-fixture.sh` copies
+the files listed in `MANIFEST` into `.fixture/` and lays `fixture/` over them,
+which is exactly what a sync leaves in an app repo, so the engine's CI runs
+both suites against the engine as it stands in the pull request.
+
+The fixture is small but holds one of everything the engine treats
+specially: two manuals (one deep-linked by page, one cited by reference with
+no URL), a timed and an untimed exam, an exam with nothing written for it, an
+"All of the above" choice, a true/false question, named mistakes, an
+illustration, and an app view that saves data. When an engine change adds a
+config field or a question shape, give the fixture one, so the suites
+exercise it here. A new engine-owned file must also be added to `MANIFEST`:
+the fixture is assembled from that list, so a file left off it is missing in
+the fixture the same way it would be missing in an app.
+
+Each app's own CI still runs the same suites against its real bank on every
+sync PR, which is where an exam-specific breakage would show.
+
+### Dependabot pull requests
+
+`dependabot-automerge.yml` is synced to every app. With the default token it
+merges npm bumps on its own but cannot merge a pull request that edits a
+workflow file (GitHub never grants that token the `workflows` permission), so
+a GitHub Actions bump is left open with a comment. To have those merge too,
+add a **Dependabot** secret named `AUTOMERGE_TOKEN` to each repo, holding a
+token with the `repo` and `workflow` scopes:
+
+```
+gh secret set AUTOMERGE_TOKEN --app dependabot --repo ullbergm/<repo>
+```

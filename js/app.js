@@ -310,7 +310,8 @@
           ].filter(Boolean).join(' · ') || 'none';
           const drag = r.test.sections.length > 1
             ? `<br><small>weakest: ${esc(secRef(r.weakest.sec))} ${esc(SECTION_NAMES[r.weakest.sec])}
-               at ${pct(r.weakest.proj.expected)}%</small>`
+               at ${pct(r.weakest.proj.expected)}%</small>
+               <button class="mini" data-focus="${esc(r.weakest.sec)}">Study it</button>`
             : '';
           return `<tr>
             <td>${esc(r.test.name)}${drag}</td>
@@ -420,9 +421,9 @@
 
   function saveSession() {
     try {
-      const { mode, queue, pos, done, correct, answers, draws } = session;
+      const { mode, queue, pos, done, correct, answers, draws, startedAt, limit } = session;
       sessionStorage.setItem(SESSION_KEY, JSON.stringify({
-        mode, queue, pos, done, correct, answers, draws,
+        mode, queue, pos, done, correct, answers, draws, startedAt, limit,
         examKey: session.exam && session.exam.key,
       }));
     } catch { /* storage unavailable: a reload just loses the session */ }
@@ -446,6 +447,11 @@
         s.exam = EXAMS.find(e => e.key === s.examKey);
         // a malformed answers list would only throw later, on the next answer
         if (!s.exam || !Array.isArray(s.answers)) return false;
+        // The clock kept running while the page was away, as it would in the
+        // exam room. A session saved before exams were timed has neither
+        // field: it resumes untimed, its time counted from now.
+        if (!Number.isFinite(s.startedAt)) s.startedAt = Date.now();
+        if (!(s.limit > 0)) s.limit = 0;
       }
       session = s;
       currentView = s.mode;
@@ -476,6 +482,7 @@
   const ROUTES = new Map([
     ['home', renderHome], ['study', startStudy], ['misses', startMisses],
     ['exam', renderExamSetup], ['final', startFinal], ['drill', startDrills],
+    ['starred', startStarred], ['focus', startFocus],
     ['browse', renderBrowse], ['stats', renderStats],
     ['settings', renderSettings], ['about', renderAbout],
   ]);
@@ -485,8 +492,16 @@
   // like any built-in view, and tabs with no route are removed at boot, so a
   // module that declines to register (no credential, say) costs its tab
   // nothing.
+  //
+  // `data(name)` is the module's slot in the saved state: a plain object it
+  // reads and writes directly, then `save()`s. Kept there, a module's
+  // settings and progress travel in a backup with everything else; kept in a
+  // localStorage key of the module's own, Export leaves them behind.
+  // `toast(message)` shows a short notice that dismisses itself.
   Object.entries(self.APP_VIEWS || {}).forEach(([name, renderView]) => {
-    ROUTES.set(name, () => renderView({ view, $, esc, go, cfg: CFG }));
+    ROUTES.set(name, () => renderView({
+      view, $, esc, go, cfg: CFG, data: Store.appData, save: Store.save, toast: notify,
+    }));
   });
   let currentView = null;
 
@@ -522,6 +537,7 @@
     const due = dueReviewIds().length;
     const fresh = newIds(newRemainingToday()).length;
     const missPool = missIds().length;
+    const starred = starredIds().length;
     const s = Store.load();
     const today = s.daily[Store.todayKey()] || { reviews: 0, correct: 0 };
     const exam = examInfo();
@@ -550,11 +566,13 @@
           <button class="primary" data-view="study" ${due + fresh ? '' : 'disabled'}>Study (${due + fresh})</button>
           <button data-view="misses" ${missPool ? '' : 'disabled'}>Practice misses (${missPool})</button>
           <button data-view="exam">Mock exam</button>
+          ${starred ? `<button data-view="starred">Starred (${starred})</button>` : ''}
           ${exam && exam.daysLeft <= 5 && studiedCount
             ? '<button data-view="final" class="primary">Final review sweep</button>' : ''}
         </div>
         ${due + fresh === 0 ? extraControls() : ''}
         ${readinessBlock()}
+        ${backupNudge(studiedCount)}
         <p class="disclaimer">${CFG.disclaimerHTML}</p>
       </div>`;
     view.querySelectorAll('button[data-view]').forEach(b =>
@@ -648,6 +666,102 @@
     renderQuestion();
   }
 
+  // ---------- starred questions ----------
+  // A star is the reader's own mark: "come back to this one". It is kept
+  // apart from the card state (see Store.toggleStar), so starring an unseen
+  // question does not make it look studied, and it follows no exam selection:
+  // a starred question stays in the list whatever is being studied for.
+  const STAR_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">'
+    + '<path d="M12 2.6l2.9 6 6.5.9-4.7 4.6 1.1 6.5L12 17.5l-5.8 3.1 1.1-6.5L2.6 9.5l6.5-.9z"/></svg>';
+  const starButton = id => {
+    const on = Store.isStarred(id);
+    return `<button class="star${on ? ' on' : ''}" data-star="${esc(id)}" aria-pressed="${on}"
+      aria-label="Star this question" title="Star this question to come back to it (S)">${STAR_SVG}</button>`;
+  };
+  function wireStars(root) {
+    root.querySelectorAll('button[data-star]').forEach(b =>
+      b.addEventListener('click', () => {
+        const on = Store.toggleStar(b.dataset.star);
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', String(on));
+        // Not while a correct answer waits for its grade: that answer is
+        // half-applied until graded (see render), and saving now would
+        // persist it. The grade, or the rollback, saves the star with it.
+        if (!(session && session.pendingGrade)) Store.save();
+      }));
+  }
+  const starredIds = () => {
+    const stars = new Set(Store.load().starred);
+    return QUESTION_BANK.filter(q => stars.has(q.id)).map(q => q.id);
+  };
+
+  // Like the misses drill, this leaves the schedule alone: going back over
+  // the starred questions is the reader's own review, not the scheduler's.
+  function startStarred() {
+    const queue = shuffle(starredIds());
+    if (!queue.length) {
+      view.innerHTML = `<div class="done"><h2 tabindex="-1">No starred questions</h2>
+        <p>Star a question while studying, or in Browse, to collect it here.</p>
+        <button class="primary" id="back">Home</button></div>`;
+      $('#back').addEventListener('click', () => go('home'));
+      focusEl(view.querySelector('h2'));
+      return;
+    }
+    session = { mode: 'starred', queue, pos: 0, done: 0, correct: 0, draws: {} };
+    renderQuestion();
+  }
+
+  // ---------- focused session on one section (#focus) ----------
+  // Stats says which section is dragging a projection down; this is the
+  // button that acts on it. The questions of one section, the ones least
+  // likely to be answered right first: an unseen question is a one-in-four
+  // guess and a studied one is as good as its predicted recall, which is the
+  // same per-question figure the projection is built from, so working down
+  // this list is working on exactly what the projection counts against you.
+  // It schedules like the final sweep does, due or not: studying a weak
+  // section is studying.
+  const FOCUS_SIZE = 20;
+  let focusSection = null; // set by a "Study" button just before go('focus')
+
+  function sectionProjections() {
+    const exam = examInfo();
+    const ts = exam ? exam.end : Date.now();
+    const cards = Store.load().cards;
+    return enabledSections()
+      .map(sec => ({
+        sec,
+        proj: Readiness.project(QUESTION_BANK.filter(q => secKey(q) === sec), cards, ts, Infinity),
+      }))
+      .sort((a, b) => a.proj.expected - b.proj.expected);
+  }
+
+  function startFocus() {
+    // Reached by its link or the back button there is no section in hand, so
+    // it takes the weakest of the ones being studied.
+    const weakest = sectionProjections()[0];
+    const sec = focusSection && SECTION_NAMES[focusSection] ? focusSection
+      : weakest && weakest.sec;
+    focusSection = null;
+    if (!sec) return go('home');
+    const cards = Store.load().cards;
+    const now = Date.now();
+    const queue = QUESTION_BANK.filter(q => secKey(q) === sec)
+      .map((q, i) => ({ id: q.id, p: Readiness.correctChance(cards[q.id], now), i }))
+      .sort((a, b) => a.p - b.p || a.i - b.i)
+      .slice(0, FOCUS_SIZE)
+      .map(x => x.id);
+    session = { mode: 'focus', queue, pos: 0, done: 0, correct: 0, draws: {} };
+    renderQuestion();
+  }
+
+  function wireFocus() {
+    view.querySelectorAll('button[data-focus]').forEach(b =>
+      b.addEventListener('click', () => {
+        focusSection = b.dataset.focus;
+        go('focus');
+      }));
+  }
+
   // ---------- final review sweep (last days before the exam) ----------
   // Ignores due dates: every studied card, weakest memory first, then unseen cards.
   function startFinal() {
@@ -727,6 +841,7 @@
           <span>${session.pos + 1} / ${total}</span>
           ${badge}
           <span class="section">${esc(secLabel(secKey(q)))} ${esc(q.sectionName)}</span>
+          ${starButton(q.id)}
         </div>
         <div class="progress" role="progressbar" aria-label="Session progress"
           aria-valuemin="0" aria-valuemax="${expected}" aria-valuenow="${answered}">
@@ -742,6 +857,7 @@
     view.querySelectorAll('.choice').forEach(btn =>
       btn.addEventListener('click', () => answer(q, Number(btn.dataset.i), btn)));
     wireCalculator();
+    wireStars(view);
     focusEl(view.querySelector('.qtext'));
   }
 
@@ -816,7 +932,7 @@
     const wasNew = !c.lastReview;
     if (correct) { c.right++; c.streak++; } else { c.wrong++; c.streak = 0; }
 
-    const scheduling = session.mode === 'study' || session.mode === 'final';
+    const scheduling = ['study', 'final', 'focus'].includes(session.mode);
     if (scheduling) {
       Store.bumpDaily('reviews');
       if (correct) Store.bumpDaily('correct');
@@ -886,6 +1002,7 @@
 
   function renderSessionDone() {
     clearSession();
+    requestPersist();
     const pct = session.done ? Math.round((session.correct / session.done) * 100) : 0;
     view.innerHTML = `
       <div class="done">
@@ -918,17 +1035,23 @@
       || (testKeys.has(e.key) ? selected.has(e.key)
         : e.sections.every(sec => activeSecs.has(sec))));
     const hidden = EXAMS.length - available.length;
+    const timed = Store.load().settings.timedExams;
+    const anyTimed = available.some(e => e.minutes > 0 && e.sections.length);
     view.innerHTML = `
       <div class="examsetup">
         <h2>Mock exam</h2>
         <p class="sub">Real-test format: no feedback until the end, ${PASS_PCT}% to pass.</p>
+        ${anyTimed ? `<label class="timedopt"><input type="checkbox" id="timed" ${timed ? 'checked' : ''}>
+          Against the clock, with the real exam's time limit</label>` : ''}
         <div class="examlist">
           ${available.map(e => {
             const avail = e.sections.reduce((n, s) => n + (counts[s] || 0), 0);
             const n = Math.min(e.count, avail);
             // An exam with nothing written for it yet says so, rather than
             // offering a button that reads "0 questions".
-            const label = e.sections.length ? `${n} questions` : 'not written yet';
+            const mins = examMinutes(e, n);
+            const label = !e.sections.length ? 'not written yet'
+              : `${n} questions${mins ? `<span class="mins"${timed ? '' : ' hidden'}> · ${mins} min</span>` : ''}`;
             return `<button class="examopt${e.sections.length ? '' : ' empty'}"
               data-key="${e.key}" ${n < 5 ? 'disabled' : ''}>
               <strong>${esc(e.name)}</strong><span>${label}</span></button>`;
@@ -938,6 +1061,53 @@
       </div>`;
     view.querySelectorAll('.examopt').forEach(b =>
       b.addEventListener('click', () => startExam(b.dataset.key)));
+    if (anyTimed) {
+      $('#timed').addEventListener('change', e => {
+        Store.load().settings.timedExams = e.target.checked;
+        Store.save();
+        view.querySelectorAll('.examopt .mins').forEach(m => { m.hidden = !e.target.checked; });
+      });
+    }
+  }
+
+  // ---------- exam clock ----------
+  // An exam whose config gives it `minutes` runs against that limit, because
+  // on the day the clock is part of the test: knowing the material at a
+  // third of the pace the sitting allows is not yet passing. The limit is
+  // for the exam's full question count; a bank that cannot fill the paper
+  // yet gets the same time per question rather than the whole allowance.
+  const examMinutes = (e, n) =>
+    (e.minutes > 0 && e.count > 0 ? Math.max(1, Math.round(e.minutes * Math.min(n, e.count) / e.count)) : 0);
+  // 754 -> "12:34", 4354 -> "1:12:34".
+  const clock = secs => {
+    const t = Math.max(0, Math.ceil(secs));
+    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60);
+    return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(t % 60).padStart(2, '0')}`;
+  };
+  // The session stores when the exam started rather than a running count, so
+  // the time left is always worked out from the wall clock: a reload, a
+  // sleeping laptop, or a throttled background tab cannot stretch the exam.
+  const examElapsed = () => Math.max(0, (Date.now() - session.startedAt) / 1000);
+  const examLeft = () => session.limit - examElapsed();
+  let examTimer = null;
+
+  function stopExamClock() {
+    clearInterval(examTimer);
+    examTimer = null;
+  }
+
+  function tickExam() {
+    if (!session || session.mode !== 'exam' || !session.limit) return stopExamClock();
+    const left = examLeft();
+    if (left <= 0) {
+      session.timedOut = true;
+      return renderExamResult();
+    }
+    const el = $('#examtimer');
+    if (!el) return;
+    el.textContent = clock(left);
+    // The last tenth of the exam, or the last five minutes if that is less.
+    el.classList.toggle('low', left <= Math.min(300, session.limit / 10));
   }
 
   function startExam(key) {
@@ -945,12 +1115,17 @@
     const secs = new Set(exam.sections);
     const pool = shuffle(QUESTION_BANK.filter(q => secs.has(secKey(q))).map(q => q.id));
     const queue = pool.slice(0, exam.count);
-    session = { mode: 'exam', exam, queue, pos: 0, answers: [] };
+    const limit = Store.load().settings.timedExams ? examMinutes(exam, queue.length) * 60 : 0;
+    session = { mode: 'exam', exam, queue, pos: 0, answers: [], startedAt: Date.now(), limit };
     renderExamQuestion();
   }
 
   function renderExamQuestion() {
     if (session.pos >= session.queue.length) return renderExamResult();
+    if (session.limit && examLeft() <= 0) {
+      session.timedOut = true;
+      return renderExamResult();
+    }
     drawFor(session.queue[session.pos]); // before the mirror, so the seed is in it
     saveSession();
     const q = BY_ID[session.queue[session.pos]];
@@ -959,7 +1134,10 @@
     view.innerHTML = `
       <div class="quiz">
         <div class="meta"><span>${session.pos + 1} / ${total}</span>
-          <span class="section">${esc(session.exam.name)}</span></div>
+          ${session.limit ? `<span class="timer" id="examtimer" role="timer"
+            aria-label="Time left">${clock(examLeft())}</span>` : ''}
+          <span class="section">${esc(session.exam.name)}</span>
+          ${starButton(q.id)}</div>
         <div class="progress" role="progressbar" aria-label="Exam progress"
           aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${session.pos}">
           <div style="width:${(session.pos / total) * 100}%"></div></div>
@@ -977,31 +1155,53 @@
         renderExamQuestion();
       }));
     wireCalculator();
+    wireStars(view);
+    if (session.limit) {
+      if (!examTimer) examTimer = setInterval(tickExam, 1000);
+      tickExam(); // sets the low-time state without waiting a second for it
+    }
     focusEl(view.querySelector('.qtext'));
   }
 
   function renderExamResult() {
     clearSession();
+    stopExamClock();
+    requestPersist();
     const wrong = session.answers.filter(a => BY_ID[a.id].answer !== a.picked);
     const correct = session.answers.length - wrong.length;
-    const pct = Math.round((correct / session.answers.length) * 100);
+    // When the clock runs out, the questions never reached are wrong, as
+    // they are on the day: the score is out of the whole paper.
+    const unreached = session.timedOut ? session.queue.slice(session.answers.length) : [];
+    const total = session.answers.length + unreached.length;
+    const pct = Math.round((correct / total) * 100);
     const passed = pct >= PASS_PCT;
+    const seconds = Math.round(session.limit
+      ? Math.min(session.limit, examElapsed()) : examElapsed());
+    const perQ = session.answers.length ? Math.round(seconds / session.answers.length) : 0;
+    const timeLine = `Time: ${clock(seconds)}${session.limit ? ` of ${clock(session.limit)}` : ''}${
+      perQ ? ` · ${perQ < 90 ? `${perQ} s` : clock(perQ)} per question` : ''}`;
 
-    // feed exam misses into the practice pool (stats only, no rescheduling)
+    // feed exam misses into the practice pool (stats only, no rescheduling).
+    // Only the questions actually answered: one the clock cut off was never
+    // seen, and counting it as a miss would fill the pool with strangers.
     session.answers.forEach(a => {
       const c = Store.card(a.id);
       const ok = BY_ID[a.id].answer === a.picked;
       if (ok) { c.right++; c.streak++; } else { c.wrong++; c.streak = 0; }
     });
     const s = Store.load();
-    s.exams.push({ date: Date.now(), type: session.exam.name,
-                   total: session.answers.length, correct, passed });
+    s.exams.push({ date: Date.now(), type: session.exam.name, total, correct, passed,
+                   seconds, ...(session.timedOut ? { timedOut: true } : {}) });
     Store.save();
 
     view.innerHTML = `
       <div class="examresult">
         <h2 class="${passed ? 'pass' : 'fail'}" tabindex="-1">${passed ? 'PASS' : 'FAIL'} ${pct}%</h2>
-        <p>${correct} / ${session.answers.length} correct on ${esc(session.exam.name)} (${PASS_PCT}% needed)</p>
+        <p>${correct} / ${total} correct on ${esc(session.exam.name)} (${PASS_PCT}% needed)</p>
+        <p class="examtime">${timeLine}</p>
+        ${unreached.length ? `<p class="timeup">Time ran out with ${unreached.length} question${
+          unreached.length === 1 ? '' : 's'} unanswered, which count${
+          unreached.length === 1 ? 's' : ''} as wrong.</p>` : ''}
         ${wrong.length ? `<h3>Missed questions</h3>
           <div class="misslist">${wrong.map(a => {
             const q = BY_ID[a.id];
@@ -1011,7 +1211,7 @@
               <div class="ans">Correct: ${esc(q.choices[q.answer])}</div>
               <div class="ex">${slipText(q, a.picked)}${esc(q.explanation || '')} ${manualCite(q)} ${reportLink(q)}</div>
             </div>`;
-          }).join('')}</div>` : '<p>Perfect score.</p>'}
+          }).join('')}</div>` : unreached.length ? '' : '<p>Perfect score.</p>'}
         <button class="primary" id="home">Home</button>
       </div>`;
     $('#home').addEventListener('click', () => go('home'));
@@ -1020,8 +1220,86 @@
   }
 
   // ---------- browse ----------
-  function renderBrowse() {
+  // The bank folded by exam and section, for reading through; or, once
+  // something is typed or a filter is picked, a flat list of the questions
+  // that match, for finding one. What was searched for outlives the view, so
+  // coming back from a question's source link lands on the same list.
+  const BROWSE_MAX = 100;
+  const BROWSE_FILTERS = [['all', 'All'], ['new', 'New'], ['due', 'Due'],
+    ['missed', 'Missed'], ['starred', 'Starred']];
+  const browseState = { q: '', filter: 'all' };
+  // Everything a search can hit, lowercased once per question on first use.
+  const haystacks = new Map();
+  const haystack = q => {
+    // A drill's stem and choices are redrawn on every visit, so its text is
+    // not worth remembering.
+    if (q.drill || !haystacks.has(q.id)) {
+      const text = [q.id, q.question, ...q.choices, q.explanation || '', q.sectionName,
+        q.ref || ''].join('\n').toLowerCase();
+      if (q.drill) return text;
+      haystacks.set(q.id, text);
+    }
+    return haystacks.get(q.id);
+  };
+
+  function browseRow(q, s, withSection) {
+    const c = s.cards[q.id];
+    const status = !c || !c.lastReview ? 'new'
+      : c.due <= Date.now() ? 'due'
+      : `next in ${Math.max(1, Math.ceil((c.due - Date.now()) / DAY))}d`;
+    const acc = c && (c.right + c.wrong) ? ` · ${c.right}/${c.right + c.wrong} right` : '';
+    const where = withSection ? `${esc(secLabel(secKey(q)))} ${esc(q.sectionName)} · ` : '';
+    return `<details class="qrow"><summary>${esc(q.question)} <small>[${where}${status}${acc}]</small></summary>
+      <div class="qdetail">${starButton(q.id)}<strong>${esc(q.choices[q.answer])}</strong><br>
+      ${esc(q.explanation || '')} ${manualCite(q)} ${reportLink(q)}</div>
+    </details>`;
+  }
+
+  function browseMatches(s) {
+    const words = browseState.q.toLowerCase().split(/\s+/).filter(Boolean);
+    const stars = new Set(s.starred);
+    const now = Date.now();
+    const keep = {
+      all: () => true,
+      new: c => !c || !c.lastReview,
+      due: c => !!c && !!c.lastReview && c.due <= now,
+      missed: c => !!c && c.wrong > 0 && c.streak < Store.MISS_CLEARED,
+      starred: (c, q) => stars.has(q.id),
+    }[browseState.filter] || (() => true);
+    return QUESTION_BANK.filter(q => keep(s.cards[q.id], q)
+      && words.every(w => haystack(q).includes(w)));
+  }
+
+  function drawBrowse() {
     const s = Store.load();
+    const list = $('#browselist');
+    if (!browseState.q.trim() && browseState.filter === 'all') {
+      list.innerHTML = sectionGroups().map((g, i) => {
+        const gs = chapterStats(g.sections, s.cards);
+        // The first group is the one most readers came for; the rest stay
+        // folded so the whole bank is a short list to start from.
+        return `<details class="group"${i === 0 ? ' open' : ''}>
+          <summary>${esc(g.label)} ${groupSummary(gs)}</summary>
+        ${g.sections.map(sec => {
+          const qs = QUESTION_BANK.filter(q => secKey(q) === sec);
+          return `<details class="chapter"><summary>${esc(secRef(sec))} ${esc(SECTION_NAMES[sec])} <small>(${qs.length})</small></summary>
+            ${qs.map(q => browseRow(q, s, false)).join('')}
+          </details>`;
+        }).join('')}
+        </details>`;
+      }).join('');
+    } else {
+      const hits = browseMatches(s);
+      list.innerHTML = `
+        <p class="hint" id="browsecount" role="status">${hits.length} of ${QUESTION_BANK.length} questions${
+          hits.length > BROWSE_MAX ? `, showing the first ${BROWSE_MAX}` : ''}</p>
+        ${hits.length ? `<div class="results">${
+          hits.slice(0, BROWSE_MAX).map(q => browseRow(q, s, true)).join('')}</div>` : ''}`;
+    }
+    wireStars(list);
+  }
+
+  function renderBrowse() {
     // Browse lists the bank as it stands, and a drill's numbers are whatever
     // was last drawn for it. Draw again, so what is listed is a new problem
     // rather than the one the last session happened to leave behind.
@@ -1029,31 +1307,28 @@
     view.innerHTML = `
       <div class="browse">
         <h2>Question bank</h2>
-        ${sectionGroups().map((g, i) => {
-          const gs = chapterStats(g.sections, s.cards);
-          // The first group is the one most readers came for; the rest stay
-          // folded so the whole bank is a short list to start from.
-          return `<details class="group"${i === 0 ? ' open' : ''}>
-          <summary>${esc(g.label)} ${groupSummary(gs)}</summary>
-        ${g.sections.map(sec => {
-          const qs = QUESTION_BANK.filter(q => secKey(q) === sec);
-          return `<details class="chapter"><summary>${esc(secRef(sec))} ${esc(SECTION_NAMES[sec])} <small>(${qs.length})</small></summary>
-            ${qs.map(q => {
-              const c = s.cards[q.id];
-              const status = !c || !c.lastReview ? 'new'
-                : c.due <= Date.now() ? 'due'
-                : `next in ${Math.max(1, Math.ceil((c.due - Date.now()) / DAY))}d`;
-              const acc = c && (c.right + c.wrong) ? ` · ${c.right}/${c.right + c.wrong} right` : '';
-              return `<details class="qrow"><summary>${esc(q.question)} <small>[${status}${acc}]</small></summary>
-                <div class="qdetail"><strong>${esc(q.choices[q.answer])}</strong><br>
-                ${esc(q.explanation || '')} ${manualCite(q)} ${reportLink(q)}</div>
-              </details>`;
-            }).join('')}
-          </details>`;
-        }).join('')}
-        </details>`;
-        }).join('')}
+        <div class="browsebar">
+          <input type="search" id="bsearch" placeholder="Search the questions"
+            aria-label="Search the question bank" autocomplete="off" value="${esc(browseState.q)}">
+          <div class="chips" role="group" aria-label="Show">
+            ${BROWSE_FILTERS.map(([key, label]) => `<button class="chip" data-filter="${key}"
+              aria-pressed="${browseState.filter === key}">${label}</button>`).join('')}
+          </div>
+        </div>
+        <div id="browselist"></div>
       </div>`;
+    $('#bsearch').addEventListener('input', e => {
+      browseState.q = e.target.value;
+      drawBrowse();
+    });
+    view.querySelectorAll('.chip').forEach(b =>
+      b.addEventListener('click', () => {
+        browseState.filter = b.dataset.filter;
+        view.querySelectorAll('.chip').forEach(x =>
+          x.setAttribute('aria-pressed', String(x === b)));
+        drawBrowse();
+      }));
+    drawBrowse();
   }
 
   // ---------- stats ----------
@@ -1148,7 +1423,7 @@
           const gs = chapterStats(g.sections, s.cards);
           return `<details class="group" open><summary>${esc(g.label)} ${groupSummary(gs)}</summary>
         <div class="table-scroll"><table>
-          <tr><th>Section</th><th>Studied</th><th>Accuracy</th></tr>
+          <tr><th>Section</th><th>Studied</th><th>Accuracy</th><th></th></tr>
           ${g.sections.map(sec => {
             const qs = QUESTION_BANK.filter(q => secKey(q) === sec);
             let st = 0, r = 0, w = 0;
@@ -1159,20 +1434,95 @@
             });
             const acc = r + w ? Math.round((r / (r + w)) * 100) + '%' : '-';
             return `<tr><td>${esc(secRef(sec))} ${esc(SECTION_NAMES[sec])}</td>
-              <td>${st}/${qs.length}</td><td>${acc}</td></tr>`;
+              <td>${st}/${qs.length}</td><td>${acc}</td>
+              <td><button class="mini" data-focus="${esc(sec)}"
+                aria-label="Study ${esc(secRef(sec))} ${esc(SECTION_NAMES[sec])}">Study</button></td></tr>`;
           }).join('')}
         </table></div>
         </details>`;
         }).join('')}
         ${s.exams.length ? `<h3>Exam history</h3>
         <table>
-          <tr><th>Date</th><th>Exam</th><th>Score</th><th></th></tr>
+          <tr><th>Date</th><th>Exam</th><th>Score</th><th>Time</th><th></th></tr>
           ${s.exams.slice(-10).reverse().map(e =>
             `<tr><td>${new Date(e.date).toLocaleDateString()}</td><td>${esc(e.type)}</td>
              <td>${e.correct}/${e.total}</td>
+             <td>${e.seconds > 0 ? clock(e.seconds) : ''}${e.timedOut ? ' <small class="ranout">ran out</small>' : ''}</td>
              <td class="${e.passed ? 'pass' : 'fail'}">${e.passed ? 'PASS' : 'FAIL'}</td></tr>`).join('')}
         </table>` : ''}
       </div>`;
+    wireFocus();
+  }
+
+  // ---------- keeping the progress safe ----------
+  // Everything lives in this browser's storage, which the browser treats as
+  // disposable by default: it may be cleared when the device runs short of
+  // space, and Safari clears a site's data after a stretch without visits.
+  // navigator.storage.persist() asks for it to be kept until the reader
+  // clears it. Chromium answers on its own from how much the site is used;
+  // Firefox asks the reader, so the request waits for the end of a session,
+  // when there is progress worth the question, and is made once per device.
+  // A backup file is the only protection that survives a lost or replaced
+  // device, so the last export is tracked too and Home says when it is stale.
+  let persisted = null; // null until the browser has answered, or cannot
+  const PERSIST_ASKED = CFG.storageKey + ':persist-asked';
+  const canPersist = () =>
+    !!(navigator.storage && navigator.storage.persist && navigator.storage.persisted);
+  if (canPersist()) {
+    navigator.storage.persisted().then(p => { persisted = p; }).catch(() => {});
+  }
+
+  function requestPersist(byHand) {
+    if (!canPersist() || persisted) return Promise.resolve(!!persisted);
+    if (!byHand) {
+      try {
+        if (localStorage.getItem(PERSIST_ASKED)) return Promise.resolve(false);
+        localStorage.setItem(PERSIST_ASKED, '1');
+      } catch { return Promise.resolve(false); }
+    }
+    return navigator.storage.persist()
+      .then(p => { persisted = p; return p; })
+      .catch(() => false);
+  }
+
+  const BACKUP_STALE_DAYS = 30;
+  const daysSinceBackup = () => {
+    const at = Store.load().settings.lastExport;
+    return at ? Math.max(0, Math.floor((Date.now() - at) / DAY)) : Infinity;
+  };
+
+  // Home: one line, and only for someone with real progress in a browser
+  // that has not agreed to keep it and no recent backup to fall back on.
+  function backupNudge(studied) {
+    if (studied < 25 || persisted !== false || daysSinceBackup() < BACKUP_STALE_DAYS) return '';
+    return `<p class="hint backupnudge">Your progress on ${studied} questions is stored only in
+      this browser, which may clear it. <a href="#settings">Make a backup</a>.</p>`;
+  }
+
+  function storageInfo() {
+    const days = daysSinceBackup();
+    const backup = days === Infinity ? 'No backup has been made from this device yet.'
+      : `Last backup: ${days === 0 ? 'today' : days === 1 ? 'yesterday' : days + ' days ago'}.`;
+    const kept = persisted === true
+      ? 'This browser has agreed to keep your progress until you clear it yourself. '
+      : persisted === false
+        ? `This browser may clear your progress on its own when the device runs short of
+           space or the site goes unvisited for a while.
+           <button id="persist">Ask it to keep my progress</button> `
+        : '';
+    return kept + backup;
+  }
+
+  function wirePersist() {
+    const btn = $('#persist');
+    if (!btn) return;
+    btn.addEventListener('click', () => requestPersist(true).then(ok => {
+      if (currentView !== 'settings' || !$('#storageinfo')) return;
+      $('#storageinfo').innerHTML = storageInfo();
+      wirePersist();
+      // A browser that says no gives no reason; say what still works.
+      if (!ok) notify('The browser declined. A backup file is the safe copy.');
+    }));
   }
 
   // ---------- settings ----------
@@ -1248,6 +1598,7 @@
         <h3>Data</h3>
         <p class="hint">Everything is stored locally in this browser and never sent to a
           server. Export makes a JSON backup you can import on another device.</p>
+        <p class="hint" id="storageinfo">${storageInfo()}</p>
         <div class="actions">
           <button id="export">Export progress</button>
           <button id="import">Import progress</button>
@@ -1296,7 +1647,14 @@
         if (chosen.length === 0) { renderSettings(); return; } // re-render so boxes show reality
         $('#paceinfo').textContent = paceInfo(); // pace depends on the selected sections
       }));
+    wirePersist();
     $('#export').addEventListener('click', () => {
+      // Stamped before the file is written, so the backup records itself and
+      // importing it does not read as "never backed up".
+      s.settings.lastExport = Date.now();
+      Store.save();
+      $('#storageinfo').innerHTML = storageInfo();
+      wirePersist();
       const blob = new Blob([Store.exportJSON()], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -1314,10 +1672,12 @@
       }
       try {
         Store.importJSON(await f.text());
-        alert('Progress imported.');
+        applyTheme(); // the backup carries its own theme choice
         go('home');
+        notify('Progress imported.');
       } catch (err) {
-        alert('Import failed: ' + err.message);
+        e.target.value = ''; // allow re-picking the same file once it is fixed
+        notify('Import failed: ' + err.message);
       }
     });
     $('#reset').addEventListener('click', () => {
@@ -1530,8 +1890,8 @@
 
   // ---------- boot ----------
   // Keyboard shortcuts: 1-4 pick an answer, Enter continues after a wrong
-  // answer, 1/2/3 (or Enter for Good) grade a correct one, and U takes back
-  // the answer just given.
+  // answer, 1/2/3 (or Enter for Good) grade a correct one, U takes back
+  // the answer just given, and S stars the question on screen.
   document.addEventListener('keydown', e => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     const tag = document.activeElement && document.activeElement.tagName;
@@ -1547,7 +1907,11 @@
     const grades = [...view.querySelectorAll('.grades button')];
     const choices = [...view.querySelectorAll('.choice:not(:disabled)')];
     const undoBtn = $('#undo');
-    if (undoBtn && (e.key === 'u' || e.key === 'U')) {
+    const starBtn = view.querySelector('.quiz button[data-star]');
+    if (starBtn && (e.key === 's' || e.key === 'S')) {
+      e.preventDefault();
+      starBtn.click();
+    } else if (undoBtn && (e.key === 'u' || e.key === 'U')) {
       e.preventDefault();
       undoBtn.click();
     } else if (next && e.key === 'Enter') {
@@ -1598,6 +1962,20 @@
     btn.addEventListener('click', () => onClick(div));
     div.appendChild(btn);
     document.body.appendChild(div);
+  }
+
+  // A short notice that needs no answer: it goes away on its own, or at a
+  // tap. A newer notice replaces the one on screen rather than queueing.
+  let noticeTimer = null;
+  function notify(message) {
+    const old = $('#notice');
+    if (old) old.remove();
+    clearTimeout(noticeTimer);
+    showToast('notice', message, 'Dismiss', div => div.remove());
+    noticeTimer = setTimeout(() => {
+      const div = $('#notice');
+      if (div) div.remove();
+    }, 6000);
   }
 
   function showUpdateToast() {

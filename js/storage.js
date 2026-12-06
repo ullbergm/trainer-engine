@@ -18,13 +18,23 @@ const Store = (() => {
       // Whether the on-screen calculator starts open on a question that
       // offers one. Opening it once is a preference, not a per-card choice.
       calcOpen: false,
+      // Whether a mock exam whose config gives it a time limit runs on the
+      // clock. On by default, since that is the exam being practised for.
+      timedExams: true,
+      lastExport: 0,    // ms timestamp of the last backup made from this state; 0 = never
     },
     daily: {},          // 'YYYY-MM-DD' -> {new: n, reviews: n, correct: n, extra?: n}
-    exams: [],          // {date, type, total, correct, passed}
+    exams: [],          // {date, type, total, correct, passed, seconds?, timedOut?}
+    starred: [],        // ids of questions the reader marked to come back to
+    // Whatever an app module keeps, one object per module under a name it
+    // picks (see appData). Lives in the same state as the rest so it rides
+    // along in a backup instead of being left behind in a key of its own.
+    app: {},
     log: [],            // {id, rating, ts} per scheduled review; raw history for future FSRS parameter optimization
   });
 
   const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
+  const plainObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
   const STATES = ['new', 'learning', 'relearning', 'review'];
   const THEMES = ['system', 'light', 'dark'];
 
@@ -120,6 +130,8 @@ const Store = (() => {
         examDate: typeof st.examDate === 'string' ? st.examDate : '',
         theme: THEMES.includes(st.theme) ? st.theme : 'system',
         calcOpen: st.calcOpen === true,
+        timedExams: st.timedExams !== false,
+        lastExport: Math.max(0, num(st.lastExport)),
       },
       daily: parsed.daily && typeof parsed.daily === 'object' && !Array.isArray(parsed.daily)
         ? parsed.daily : {},
@@ -130,6 +142,14 @@ const Store = (() => {
               && Number.isFinite(e.ts) && [1, 2, 3, 4].includes(e.rating))
             .slice(-LOG_MAX)
         : [],
+      starred: Array.isArray(parsed.starred)
+        ? [...new Set(parsed.starred.filter(id => typeof id === 'string' && id))]
+        : [],
+      // An app module's slot is its own business; all that is checked here
+      // is that each one is a plain object, so appData can hand it out.
+      app: plainObject(parsed.app)
+        ? Object.fromEntries(Object.entries(parsed.app).filter(([, v]) => plainObject(v)))
+        : {},
     };
   }
 
@@ -191,6 +211,34 @@ const Store = (() => {
     if (s.log.length > LOG_MAX) s.log.splice(0, s.log.length - LOG_MAX);
   }
 
+  // Starred questions: a list the reader keeps by hand, separate from the
+  // card state. A star says nothing about how well a question is known, so
+  // it neither creates a card nor touches the schedule, and an unseen
+  // question can carry one.
+  function isStarred(id) {
+    return load().starred.includes(id);
+  }
+
+  // Flips the star and returns the new state. Callers save().
+  function toggleStar(id) {
+    const s = load();
+    const at = s.starred.indexOf(id);
+    if (at === -1) s.starred.push(id); else s.starred.splice(at, 1);
+    return at === -1;
+  }
+
+  // The slot an app module keeps its own settings and progress in: a plain
+  // object under the module's name, created empty the first time it is asked
+  // for. The module reads and writes fields on it directly and calls save().
+  // Because it sits inside the saved state, it is exported, imported, and
+  // reset along with everything else, which a localStorage key of the
+  // module's own would not be.
+  function appData(name) {
+    const s = load();
+    if (!plainObject(s.app[name])) s.app[name] = {};
+    return s.app[name];
+  }
+
   // version stamps the backup format, so a future importer can tell old
   // files apart and migrate them instead of guessing. sanitize copies
   // fields explicitly, so the stamp never leaks into live state. Version 2
@@ -217,6 +265,6 @@ const Store = (() => {
   }
 
   const api = { load, save, card, todayKey, bumpDaily, logReview, exportJSON, importJSON, reset,
-                MISS_CLEARED, onSaveError: null };
+                isStarred, toggleStar, appData, MISS_CLEARED, onSaveError: null };
   return api;
 })();

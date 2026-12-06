@@ -2,7 +2,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
-  { ignores: ['node_modules/'] },
+  { ignores: ['node_modules/', '.fixture/'] },
   js.configs.recommended,
   {
     // Browser scripts loaded via <script> tags. Each defines one shared
@@ -59,7 +59,7 @@ export default [
     },
   },
   {
-    files: ['tools/**/*.js', 'tests/*-test.js', 'tests/validate-bank.js'],
+    files: ['tools/**/*.js', 'tests/*-test.js', 'tests/validate-bank.js', 'tests/bank-checks.js'],
     languageOptions: {
       sourceType: 'commonjs',
       globals: {
@@ -95,6 +95,37 @@ export default [
     },
     rules: {
       'no-unused-vars': ['error', { varsIgnorePattern: '^TestSuite$' }],
+    },
+  },
+  {
+    // The fixture app (fixture/): the app-owned half of a trainer, kept here
+    // so the engine's CI has an app to run against. Its data files each
+    // define one global, read by the exam config and then by the engine.
+    files: ['fixture/data/*.js'],
+    languageOptions: {
+      sourceType: 'script',
+      globals: { ...globals.browser, QUESTION_BANK: 'readonly', HANDBOOK_PAGES: 'readonly' },
+    },
+    rules: {
+      'no-unused-vars': ['error', {
+        varsIgnorePattern: '^(QUESTION_BANK|HANDBOOK_PAGES|APP_ASSETS|EXAM_CONFIG)$',
+      }],
+      'no-redeclare': 'off', // each file declares the global the others read
+    },
+  },
+  {
+    files: ['fixture/js/*.js'],
+    languageOptions: { sourceType: 'script', globals: { ...globals.browser } },
+  },
+  {
+    files: ['fixture/tests/app-suite.js'],
+    languageOptions: {
+      sourceType: 'script',
+      globals: {
+        ...globals.browser,
+        QUESTION_BANK: 'readonly', EXAM_CONFIG: 'readonly',
+        Store: 'readonly', TestSuite: 'readonly',
+      },
     },
   },
 ];

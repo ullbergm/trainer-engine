@@ -15,7 +15,13 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm run lint
-      # The engine has no data/ of its own, so bank validation and the
-      # browser suite run in the app repos' CI on each sync PR; here only the
-      # self-contained unit tests run.
+      # The engine has no data/ of its own, so everything that needs an app
+      # runs against the fixture: tools/build-fixture.sh lays fixture/ over
+      # the files in MANIFEST, which is exactly what a sync would put in an
+      # app repo. `npm test` runs the unit tests and validates the fixture's
+      # bank; the browser suite then drives the real UI in all three engines.
+      # A change that breaks an app is caught here, before a release fans it
+      # out as six sync pull requests.
       - run: npm test
+      - name: Browser suite against the fixture app
+        run: npm run test:browser

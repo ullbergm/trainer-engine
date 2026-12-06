@@ -171,6 +171,8 @@ const TestSuite = (() => {
     while (q('.choice') && guard--) q('.choice').click();
     t('exam result renders', !!q('.examresult'));
     t('exam recorded', Store.load().exams.length === 1);
+    t('exam result reports the time it took', /^Time: \d+:\d\d/.test(q('.examtime').textContent));
+    t('exam record carries its duration', Number.isFinite(Store.load().exams[0].seconds));
 
     // --- exam readiness projection ---
     nav('home');
@@ -483,6 +485,174 @@ const TestSuite = (() => {
     t('two correct answers in a row empty the pool', toFix() === 0);
     t('practice button disabled with an empty pool',
       q('.home button[data-view="misses"]').disabled);
+
+    // --- starring a question, and the session and search that find it ---
+    Store.reset();
+    Store.load().settings.newPerDay = 10;
+    nav('study');
+    const starQ = bankOnScreen();
+    t('a question offers a star', !!q('.quiz .star')
+      && q('.quiz .star').getAttribute('aria-pressed') === 'false');
+    q('.quiz .star').click();
+    t('starring is saved', Store.isStarred(starQ.id)
+      && JSON.parse(localStorage.getItem(EXAM_CONFIG.storageKey)).starred.includes(starQ.id));
+    t('the star shows as set', q('.quiz .star').getAttribute('aria-pressed') === 'true');
+    t('a star does not make the question look studied', !Store.load().cards[starQ.id]);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }));
+    t('S toggles the star', !Store.isStarred(starQ.id));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }));
+    nav('home');
+    const starredBtn = q('.home button[data-view="starred"]');
+    t('home offers the starred questions', !!starredBtn && /\(1\)/.test(starredBtn.textContent));
+    starredBtn.click();
+    t('the starred session asks the starred question', bankOnScreen().id === starQ.id);
+    qa('.choice').find(b => Number(b.dataset.i) === starQ.answer).click();
+    t('the starred session leaves the schedule alone',
+      !qa('.grades button').length && !!q('#next') && !Store.load().log.length);
+    q('#next').click();
+
+    nav('browse');
+    t('browse offers a search box and filters',
+      !!q('#bsearch') && qa('.browse .chip').length === 5);
+    const search = text => {
+      q('#bsearch').value = text;
+      q('#bsearch').dispatchEvent(new Event('input'));
+    };
+    search(starQ.id.toUpperCase());
+    t('searching lists the matching questions flat',
+      !q('.browse details.chapter') && qa('.browse .results .qrow').length >= 1
+      && qa('.browse .results .qrow summary').some(el => el.textContent.includes(starQ.question)));
+    t('search reports how many matched',
+      new RegExp('^\\d+ of ' + QUESTION_BANK.length + ' questions').test(q('#browsecount').textContent.trim()));
+    search('zzzz no such words qqqq');
+    t('a search with no match says so', /^0 of /.test(q('#browsecount').textContent.trim())
+      && !q('.browse .results'));
+    search('');
+    q('.browse .chip[data-filter="starred"]').click();
+    t('the starred filter lists exactly the starred questions',
+      qa('.browse .results .qrow').length === 1
+      && q('.browse .results .qrow summary').textContent.includes(starQ.question));
+    q('.browse .chip[data-filter="missed"]').click();
+    t('a filter with nothing in it lists nothing', !q('.browse .results .qrow'));
+    q('.browse .chip[data-filter="new"]').click();
+    t('the new filter caps a long list', (() => {
+      const unseen = QUESTION_BANK.filter(x => !(Store.load().cards[x.id] || {}).lastReview).length;
+      return qa('.browse .results .qrow').length === Math.min(100, unseen);
+    })());
+    nav('home');
+    nav('browse');
+    t('browse remembers the filter across views',
+      q('.browse .chip[data-filter="new"]').getAttribute('aria-pressed') === 'true');
+    q('.browse .chip[data-filter="starred"]').click();
+    q('.browse .results .star').click();
+    t('a star can be cleared from browse', !Store.isStarred(starQ.id));
+    q('.browse .chip[data-filter="all"]').click();
+    t('clearing the search and filter restores the folded bank',
+      qa('.browse details.chapter').length === SECTION_COUNT && !q('.browse .results'));
+    nav('home');
+    t('home drops the starred button with nothing starred',
+      !q('.home button[data-view="starred"]'));
+
+    // --- focused session on one section, from Stats ---
+    nav('stats');
+    const focusBtn = qa('.stats button[data-focus]').at(-1);
+    // Stats lists the sections being studied, which a config with starter
+    // tests narrows on a fresh install, so count the rows rather than the bank.
+    t('stats offers a focused session per section listed', focusBtn
+      && qa('.stats details.group button[data-focus]').length
+        === qa('.stats details.group td:first-child').length);
+    const focusSec = focusBtn.dataset.focus;
+    const focusPool = QUESTION_BANK.filter(x => secKey(x) === focusSec).length;
+    focusBtn.click();
+    t('focused session asks from the chosen section', secKey(bankOnScreen()) === focusSec);
+    t('focused session is capped',
+      q('.quiz .meta span').textContent === '1 / ' + Math.min(20, focusPool));
+    const focusQ = bankOnScreen();
+    qa('.choice').find(b => Number(b.dataset.i) === focusQ.answer).click();
+    t('focused session schedules what it asks', qa('.grades button').length === 3);
+    q('.grades button[data-r="3"]').click();
+    t('focused answer lands in the review log', Store.load().log.at(-1).id === focusQ.id);
+    nav('home');
+
+    // --- exam clock ---
+    // Only a config that gives an exam `minutes` has a clock to test. Time
+    // is moved by swapping Date.now, since the engine works the time left
+    // out from the wall clock rather than counting ticks.
+    const clocked = EXAM_CONFIG.exams.find(e => e.minutes > 0 && (e.sections || []).length);
+    nav('exam');
+    t('the clock option shows only when an exam is timed', !!q('#timed') === !!clocked);
+    const clockedBtn = clocked && qa('.examopt').find(b => b.dataset.key === clocked.key && !b.disabled);
+    if (clockedBtn) {
+      t('timed exams run on the clock by default', q('#timed').checked);
+      t('a timed exam states its limit', /\d+ min/.test(clockedBtn.textContent)
+        && !clockedBtn.querySelector('.mins').hidden);
+      const before = Store.load().exams.length;
+      // Two questions get answered below before the clock runs out; only
+      // those two may show up in the card stats afterwards.
+      const answeredCards = () =>
+        Object.values(Store.load().cards).reduce((n, c) => n + c.right + c.wrong, 0);
+      const answeredBefore = answeredCards();
+      clockedBtn.click();
+      t('a timed exam shows the time left', /^\d+:\d\d/.test(q('#examtimer').textContent));
+      const reloaded = JSON.parse(sessionStorage.getItem(EXAM_CONFIG.sessionKey));
+      t('the clock survives a reload', reloaded.limit > 0 && Number.isFinite(reloaded.startedAt));
+      const asked = Number(q('.quiz .meta span').textContent.split('/')[1]);
+      q('.choice').click();
+      const realNow = Date.now;
+      Date.now = () => realNow() + clocked.minutes * 60 * 1000 + 1000;
+      try { q('.choice').click(); } finally { Date.now = realNow; }
+      t('running out of time ends the exam', !!q('.examresult') && !!q('.timeup'));
+      const rec = Store.load().exams.at(-1);
+      t('a timed-out exam is recorded once', Store.load().exams.length === before + 1 && rec.timedOut === true);
+      t('questions never reached count against the score',
+        rec.total === asked && rec.correct <= 2 && asked > 2);
+      t('questions never reached stay out of the miss pool', answeredCards() === answeredBefore + 2);
+      nav('stats');
+      t('exam history shows the time and the timeout',
+        /ran out/.test(q('.stats').textContent));
+      nav('exam');
+      q('#timed').checked = false;
+      q('#timed').dispatchEvent(new Event('change'));
+      t('the clock can be turned off', Store.load().settings.timedExams === false
+        && qa('.examopt .mins').every(m => m.hidden));
+      qa('.examopt').find(b => b.dataset.key === clocked.key).click();
+      t('an untimed exam shows no clock', !!q('.qtext') && !q('#examtimer'));
+      nav('exam');
+      q('#timed').checked = true;
+      q('#timed').dispatchEvent(new Event('change'));
+    }
+
+    // --- backups, and what the browser is asked to keep ---
+    Store.reset();
+    nav('settings');
+    t('settings says no backup exists yet', /No backup has been made/.test(q('#storageinfo').textContent));
+    // Export downloads through a synthetic link click; hold that one click
+    // back so the suite does not leave a file behind in every browser.
+    const anchorClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = () => {};
+    try { q('#export').click(); } finally { HTMLAnchorElement.prototype.click = anchorClick; }
+    t('exporting stamps the backup time', Store.load().settings.lastExport > 0);
+    t('settings reports the backup', /Last backup: today/.test(q('#storageinfo').textContent));
+    t('the backup time is part of the backup',
+      JSON.parse(Store.exportJSON()).settings.lastExport === Store.load().settings.lastExport);
+
+    // --- an app module's data rides in the saved state ---
+    Store.appData('suite-probe').n = 3;
+    Store.save();
+    Store.importJSON(Store.exportJSON());
+    t('app module data survives export and import', Store.appData('suite-probe').n === 3);
+    Store.importJSON(JSON.stringify({
+      cards: {}, settings: {}, starred: ['a', 7, 'a', ''], app: { ok: { x: 1 }, bad: 5, list: [1] },
+    }));
+    t('corrupt stars are filtered and deduplicated',
+      JSON.stringify(Store.load().starred) === '["a"]');
+    t('only object slots survive in app data',
+      JSON.stringify(Store.load().app) === '{"ok":{"x":1}}');
+    t('settings added later default sensibly on an old backup',
+      Store.load().settings.timedExams === true && Store.load().settings.lastExport === 0);
+    Store.reset();
+    t('reset clears app module data and stars',
+      !Object.keys(Store.load().app).length && !Store.load().starred.length);
 
     // --- about page ---
     nav('about');
