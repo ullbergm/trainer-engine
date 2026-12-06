@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.4.0](https://github.com/ullbergm/trainer-engine/compare/v2.3.1...v2.4.0) (2026-12-06)
+
+
+### Features
+
+* ask the browser to keep progress and say when a backup is stale ([516eb23](https://github.com/ullbergm/trainer-engine/commit/516eb23dda3d7aa38e5d1e224155cf555f88c4a1))
+* give app views a slot in the saved state ([516eb23](https://github.com/ullbergm/trainer-engine/commit/516eb23dda3d7aa38e5d1e224155cf555f88c4a1))
+* run a mock exam against the real exam's time limit ([516eb23](https://github.com/ullbergm/trainer-engine/commit/516eb23dda3d7aa38e5d1e224155cf555f88c4a1))
+* search the question bank and filter it by status ([516eb23](https://github.com/ullbergm/trainer-engine/commit/516eb23dda3d7aa38e5d1e224155cf555f88c4a1))
+* star a question to come back to it ([516eb23](https://github.com/ullbergm/trainer-engine/commit/516eb23dda3d7aa38e5d1e224155cf555f88c4a1))
+* study one section from Stats, weakest questions first ([516eb23](https://github.com/ullbergm/trainer-engine/commit/516eb23dda3d7aa38e5d1e224155cf555f88c4a1))
+* warn when a numeric answer stands out from its distractors ([1f90509](https://github.com/ullbergm/trainer-engine/commit/1f90509dcb39c7e8b87cb26cf18e133180169924))
+
+
+### Bug Fixes
+
+* report an import with a notice instead of a blocking alert ([516eb23](https://github.com/ullbergm/trainer-engine/commit/516eb23dda3d7aa38e5d1e224155cf555f88c4a1))
+* stop auto-merge lapsing on Dependabot bumps that edit a workflow ([28f44d2](https://github.com/ullbergm/trainer-engine/commit/28f44d2061b65fe9942e64076b8259de019bedba))
+
 ## [2.3.1](https://github.com/ullbergm/trainer-engine/compare/v2.3.0...v2.3.1) (2026-09-27)
 
 
