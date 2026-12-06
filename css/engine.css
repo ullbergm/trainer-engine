@@ -13,8 +13,31 @@ body {
   background: var(--bg);
   color: var(--text);
   line-height: 1.5;
+  /* A column the height of the window, so on a short page the footer sits at
+     the bottom edge instead of floating under the content. */
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
 }
-main { max-width: 720px; margin: 0 auto; padding: 20px 16px 64px; }
+/* A question reads best in a narrow column, so that is the default. The
+   views that are made of panels (Home once there is a projection to show,
+   Stats, Settings) take a wide screen's extra room and lay those panels side
+   by side; each says how further down. */
+main { flex: 1 0 auto; width: 100%; max-width: 720px; margin: 0 auto; padding: 20px 16px 64px; }
+main:has(> .home.split), main:has(> .stats), main:has(> .settings) { max-width: 1120px; }
+main:has(> .browse) { max-width: 880px; }
+
+/* panel: a titled card, the unit the wide layouts arrange */
+.panel {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 16px;
+  box-shadow: var(--shadow);
+}
+.panel > h3:first-child, .panel > h2:first-child { margin-top: 2px; }
+.panel > :last-child { margin-bottom: 2px; }
 
 /* nav: themed strip under the accent tokens */
 nav {
@@ -66,6 +89,11 @@ nav a:not(.active):hover {
   border-bottom-color: rgba(255, 255, 255, 0.35);
   opacity: 1;
 }
+
+/* The wrapper buildNav() puts the tabs in. On a wide screen it has no box:
+   the tabs sit in the nav strip as the app's index.html lists them. */
+.tabs { display: contents; }
+.navmore, .tabicon { display: none; }
 
 h1 { margin: 8px 0 0; }
 h2 { margin: 12px 0 8px; font-weight: 800; letter-spacing: -0.01em; }
@@ -119,6 +147,22 @@ button.danger { border-color: var(--bad); color: var(--bad); background: transpa
   margin-top: 28px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
+}
+
+/* home: the first visit's one card, and the two-column layout once there is
+   a projection to put beside the tiles */
+.welcome { border-top: 4px solid var(--accent); margin: 16px 0; }
+.welcome h2 { margin-bottom: 4px; }
+.welcome p { margin: 6px 0; }
+.welcome a, .readiness a { color: var(--accent); }
+.homeside .readiness { margin-top: 20px; }
+.weakest { font-size: 0.9rem; margin: 10px 0 0; }
+.weakest button.mini { margin-left: 6px; }
+@media (min-width: 900px) {
+  .home.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 0 32px; align-items: start; }
+  .home.split .disclaimer { grid-column: 1 / -1; max-width: none; }
+  .home.split .tiles { grid-template-columns: repeat(4, 1fr); }
+  .homeside .readiness { margin-top: 8px; }
 }
 
 /* stat tiles: mile-marker panels */
@@ -433,13 +477,28 @@ td { font-variant-numeric: tabular-nums; }
 /* exam readiness: projected score per test, with the 80% pass mark on the bar */
 .readiness { margin: 20px 0 4px; }
 .readiness h3 { margin-bottom: 10px; }
-.rrow { display: grid; grid-template-columns: minmax(80px, 34%) 1fr 3.4em; gap: 10px; align-items: center; margin: 7px 0; }
+.rrow { display: grid; grid-template-columns: minmax(80px, 34%) 1fr minmax(3.4em, auto); gap: 10px; align-items: center; margin: 7px 0; }
 .rname { font-size: 0.9rem; }
 .rbar { position: relative; height: 12px; background: var(--border); border-radius: 6px; overflow: hidden; }
 .rfill { height: 100%; background: linear-gradient(90deg, var(--accent-hi), var(--accent)); border-radius: 6px; }
 .rfill.low { background: var(--warn); }
 .rmark { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); opacity: 0.5; }
 .rpct { font-size: 0.9rem; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+/* too early to project: the bar counts questions seen, in a neutral colour */
+.rbar.early .rfill { background: var(--muted); opacity: 0.55; }
+.rpct.early { color: var(--muted); font-weight: 600; font-size: 0.8rem; }
+td.early { color: var(--muted); }
+/* stats on a wide screen: the two charts side by side, then the section
+   groups in two columns */
+.charts { display: grid; gap: 12px; margin: 12px 0 4px; }
+.charts .panel h3 { margin-bottom: 4px; }
+.charts .history, .charts .forecast { margin-top: 12px; }
+.charts .histlabels, .charts .forecast { margin-bottom: 4px; }
+.hint.empty { margin: 10px 0 6px; }
+@media (min-width: 760px) { .charts { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 900px) {
+  .stats .groups { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; align-items: start; }
+}
 /* small inline action in a table row: "Study" beside a section */
 button.mini, .hint button {
   font: inherit;
@@ -518,7 +577,16 @@ body > footer a:hover { color: var(--accent); }
   letter-spacing: 0.08em;
 }
 
-/* settings */
+/* settings: one card per subject, side by side when there is room */
+.cards { display: grid; gap: 12px; }
+@media (min-width: 900px) {
+  .cards { grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr; align-items: start; }
+  .cards .tests { grid-column: 2; grid-row: 1 / span 2; }
+}
+.settings .panel h3 { margin: 16px 0 6px; }
+.settings .panel > h3:first-child { margin-top: 2px; }
+.field { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; margin: 10px 0; }
+.field label { margin: 0; }
 .settings label { display: block; margin: 8px 0; }
 .settings input[type="number"], .settings input[type="date"], .settings select {
   font: inherit; margin-left: 8px;
@@ -526,17 +594,16 @@ body > footer a:hover { color: var(--accent); }
   border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px;
 }
 .settings input[type="number"] { width: 80px; }
-.settings label button {
+.settings .field button {
   font: inherit; margin-left: 8px; padding: 6px 12px; border-radius: 8px;
   border: 1px solid var(--border); background: var(--card); color: var(--text); cursor: pointer;
 }
-.settings label button:disabled { opacity: 0.45; cursor: default; }
 .settings input[type="checkbox"] { accent-color: var(--accent); }
 .seclist { display: flex; flex-direction: column; gap: 6px; }
 .seclist h4 { margin: 12px 0 2px; color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; }
 .seclist h4:first-child { margin-top: 4px; }
-.seccheck { display: flex; align-items: baseline; gap: 8px; }
-.seccheck small { color: var(--muted); }
+.settings .seccheck { display: flex; align-items: baseline; gap: 8px; }
+.seccheck small { color: var(--muted); display: block; }
 
 /* The mistake behind the choice actually picked (a question's optional
    whyWrong entry), ahead of the explanation that teaches the rule. Coloured
@@ -578,3 +645,79 @@ body > footer a:hover { color: var(--accent); }
 /* An exam with nothing written for it is listed but visibly not on offer. */
 .seccheck.empty { opacity: 0.55; }
 .examopt.empty { opacity: 0.6; }
+
+/* ---------- phone layout ---------- */
+/* Tables that would be wider than the screen: each row becomes a small
+   block, the name on its own line and the figures under it, labelled by the
+   data-label each cell carries in place of the hidden header row. */
+@media (max-width: 560px) {
+  table.stack, table.stack tbody { display: block; }
+  table.stack tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 10px; align-items: end; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  table.stack tr:last-child { border-bottom: none; }
+  table.stack tr:first-child { display: none; }
+  table.stack td { padding: 0; border: none; }
+  table.stack td.lead { grid-column: 1 / -1; font-weight: 600; padding-bottom: 4px; }
+  table.stack td.lead small { font-weight: 400; }
+  table.stack td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  table.stack td:not([data-label]):not(.lead) { justify-self: end; }
+}
+
+/* The tabs move to a bar along the bottom, where a thumb reaches: the four
+   everyone uses, and "More", which opens the rest as a list above the bar.
+   The strip at the top keeps only the app's name. */
+@media (max-width: 640px) {
+  nav { position: static; overflow: visible; background-image: none; padding: 8px 14px 6px; }
+  nav .brand { padding: 2px 0; }
+  .tabs {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 6;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 2px;
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+    background: var(--nav-bg);
+    border-top: 3px solid var(--accent2);
+    box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.2);
+  }
+  .tabicon { display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .navmore .tabicon { stroke-width: 3; }
+  nav a.tab-main, .navmore {
+    order: 2;
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    min-height: 48px;
+    padding: 5px 2px 4px;
+    border: none;
+    border-radius: 8px;
+    font-size: 0.72rem;
+  }
+  .navmore { font: inherit; font-size: 0.72rem; font-weight: 600; background: none; color: var(--nav-text); opacity: 0.85; cursor: pointer; }
+  nav a.tab-main.active, .navmore.active, .navmore[aria-expanded="true"] { background: rgba(255, 255, 255, 0.14); color: #ffffff; opacity: 1; }
+  nav a.tab-more { display: none; order: 1; flex: 0 0 100%; padding: 13px 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.14); }
+  .tabs.open a.tab-more { display: block; }
+  nav a.tab-more.active { border-bottom-color: rgba(255, 255, 255, 0.14); box-shadow: inset 3px 0 0 var(--accent2); }
+  main { padding-bottom: 32px; }
+  body > footer { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+  .toast { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); max-width: calc(100% - 24px); }
+}
+
+/* Fingers need more room than a pointer: the star and the links under an
+   explanation get a bigger hit area without growing on the page. */
+@media (pointer: coarse) {
+  .star { padding: 11px; margin: -8px; }
+  a.cite, a.report { display: inline-block; padding: 8px 0; }
+}

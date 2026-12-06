@@ -259,7 +259,23 @@
   // read as promises, so the ends are shown as bounds.
   const chanceText = p => p < 0.005 ? '<1%' : p > 0.995 ? '>99%' : pct(p) + '%';
 
+  // A projection over a test that has barely been opened is mostly the
+  // one-in-four guess rate: it reads "25%, under 1% to pass" in red after a
+  // single answer, which is true and tells a beginner nothing but bad news.
+  // Until a fifth of a test's questions have been seen, the views say how
+  // far along it is instead.
+  const READY_SHARE = 0.2;
+  const seenOf = proj => proj.pool - proj.unseen;
+  const readyAt = proj => Math.ceil(proj.pool * READY_SHARE);
+  const tooEarly = proj => seenOf(proj) < readyAt(proj);
+
   function readinessBar(proj) {
+    if (tooEarly(proj)) {
+      return `<div class="rbar early" role="img"
+        aria-label="${seenOf(proj)} of ${proj.pool} questions studied">
+        <div class="rfill" style="width:${pct(seenOf(proj) / proj.pool)}%"></div>
+      </div>`;
+    }
     return `<div class="rbar" role="img"
       aria-label="projected ${pct(proj.expected)} percent, ${PASS_PCT} percent to pass">
       <div class="rfill${proj.expected >= Readiness.PASS_MARK ? '' : ' low'}"
@@ -273,15 +289,24 @@
   function readinessBlock() {
     const rows = readinessRows();
     if (!rows.length || rows.every(r => r.proj.unseen === r.proj.pool)) return '';
-    return `<div class="readiness">
+    const early = rows.some(r => tooEarly(r.proj));
+    const weakest = sectionProjections()[0];
+    return `<div class="readiness panel">
       <h3>Projected score ${examInfo() ? 'on exam day' : 'if you tested today'}</h3>
       ${rows.map(r => `<div class="rrow">
         <span class="rname">${esc(r.test.name)}</span>
         ${readinessBar(r.proj)}
-        <span class="rpct ${r.proj.expected >= Readiness.PASS_MARK ? 'pass' : 'fail'}"
-          >${pct(r.proj.expected)}%</span>
+        ${tooEarly(r.proj)
+          ? `<span class="rpct early">${seenOf(r.proj)}/${r.proj.pool}</span>`
+          : `<span class="rpct ${r.proj.expected >= Readiness.PASS_MARK ? 'pass' : 'fail'}"
+          >${pct(r.proj.expected)}%</span>`}
       </div>`).join('')}
-      <p class="hint">${PASS_PCT}% passes. See <a href="#stats">Stats</a> for the odds and the weak spots.</p>
+      <p class="hint">${PASS_PCT}% passes.${early
+        ? ` A test shows its projection once ${pct(READY_SHARE)}% of its questions have been studied; until then the bar is how many you have seen.`
+        : ''} See <a href="#stats">Stats</a> for the odds and the weak spots.</p>
+      ${weakest ? `<p class="weakest">Weakest section:
+        <strong>${esc(secRef(weakest.sec))} ${esc(SECTION_NAMES[weakest.sec])}</strong>
+        <button class="mini" data-focus="${esc(weakest.sec)}">Study it</button></p>` : ''}
     </div>`;
   }
 
@@ -299,7 +324,7 @@
         hold, plus a one-in-four guess on the rest. A question you have never
         seen counts as a guess, and a rusty one is predicted to have slipped
         below the ${pct(Readiness.RUSTY)}% recall the scheduler aims for. ${PASS_PCT}% passes.</p>
-      <table>
+      <table class="stack">
         <tr><th>Test</th><th>Projected</th><th>Chance to pass</th><th>Weak spots</th></tr>
         ${rows.map(r => {
           // Non-breaking spaces: the column is narrow enough that a count
@@ -309,16 +334,20 @@
             r.proj.rusty ? `${r.proj.rusty}&nbsp;rusty` : '',
           ].filter(Boolean).join(' · ') || 'none';
           const drag = r.test.sections.length > 1
-            ? `<br><small>weakest: ${esc(secRef(r.weakest.sec))} ${esc(SECTION_NAMES[r.weakest.sec])}
-               at ${pct(r.weakest.proj.expected)}%</small>
+            ? `<br><small>weakest: ${esc(secRef(r.weakest.sec))} ${esc(SECTION_NAMES[r.weakest.sec])}${
+              tooEarly(r.proj) ? '' : ` at ${pct(r.weakest.proj.expected)}%`}</small>
                <button class="mini" data-focus="${esc(r.weakest.sec)}">Study it</button>`
             : '';
+          const early = tooEarly(r.proj);
           return `<tr>
-            <td>${esc(r.test.name)}${drag}</td>
-            <td class="${r.proj.expected >= Readiness.PASS_MARK ? 'pass' : 'fail'}"
+            <td class="lead">${esc(r.test.name)}${drag}</td>
+            ${early
+              ? `<td data-label="Projected" class="early">after ${readyAt(r.proj) - seenOf(r.proj)}&nbsp;more</td>
+            <td data-label="Chance to pass" class="early">too early</td>`
+              : `<td data-label="Projected" class="${r.proj.expected >= Readiness.PASS_MARK ? 'pass' : 'fail'}"
               >${pct(r.proj.expected)}% <small>±${pct(r.proj.sd)}</small></td>
-            <td>${chanceText(r.proj.passChance)}</td>
-            <td>${weak}</td>
+            <td data-label="Chance to pass">${chanceText(r.proj.passChance)}</td>`}
+            <td data-label="Weak spots">${weak}</td>
           </tr>`;
         }).join('')}
       </table>
@@ -462,12 +491,75 @@
   }
 
   function setNav(active) {
+    let inMore = false;
     document.querySelectorAll('nav a').forEach(b => {
       const on = b.dataset.view === active;
       b.classList.toggle('active', on);
       if (on) b.setAttribute('aria-current', 'page');
       else b.removeAttribute('aria-current');
+      if (on && b.classList.contains('tab-more')) inMore = true;
     });
+    // On a phone the tab for this view may be folded behind "More"; mark
+    // that button so the bar still shows where the reader is.
+    const more = document.querySelector('nav .navmore');
+    if (more) more.classList.toggle('active', inMore);
+    closeMore();
+  }
+
+  // ---------- phone navigation ----------
+  // The tabs are plain links in each app's index.html, in whatever number the
+  // app has (ten, on the largest). A phone shows four of them across the top
+  // and hides the rest off the edge. So at boot the links move into a wrapper
+  // the stylesheet can lay out twice: on a wide screen it has no box of its
+  // own and the nav reads exactly as written; on a narrow one it becomes a
+  // bar along the bottom holding the four tabs everyone uses plus "More",
+  // which opens the others as a sheet above it.
+  const MAIN_TABS = ['home', 'study', 'exam', 'stats'];
+  const TAB_ICONS = {
+    home: 'M4 11.5 12 4l8 7.5V20h-5.5v-5.5h-5V20H4z',
+    study: 'M12 6.5C10 5.2 7.5 5 4 5v13.5c3.5 0 6 .2 8 1.5 2-1.3 4.5-1.5 8-1.5V5c-3.5 0-6 .2-8 1.5zm0 0V20',
+    exam: 'M9 3.5h6v3H9zM9 5H5.5v15.5h13V5H15M8.5 13.5l2.5 2.5 4.5-5',
+    stats: 'M5 20v-8M12 20V4M19 20v-11',
+    more: 'M5 12h.01M12 12h.01M19 12h.01',
+  };
+  const tabIcon = name => `<svg class="tabicon" viewBox="0 0 24 24" width="22" height="22"
+    aria-hidden="true"><path d="${TAB_ICONS[name]}"/></svg>`;
+
+  function closeMore() {
+    const tabs = document.querySelector('nav .tabs');
+    if (!tabs || !tabs.classList.contains('open')) return;
+    tabs.classList.remove('open');
+    tabs.querySelector('.navmore').setAttribute('aria-expanded', 'false');
+  }
+
+  function buildNav() {
+    const nav = document.querySelector('nav');
+    if (!nav) return; // the test page has none
+    const tabs = document.createElement('div');
+    tabs.className = 'tabs';
+    let folded = 0;
+    nav.querySelectorAll('a').forEach(a => {
+      const main = MAIN_TABS.includes(a.dataset.view);
+      a.classList.add(main ? 'tab-main' : 'tab-more');
+      if (main) a.insertAdjacentHTML('afterbegin', tabIcon(a.dataset.view));
+      else folded++;
+      tabs.appendChild(a);
+    });
+    if (folded) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'navmore';
+      more.setAttribute('aria-expanded', 'false');
+      more.innerHTML = tabIcon('more') + 'More';
+      more.addEventListener('click', () => {
+        const open = tabs.classList.toggle('open');
+        more.setAttribute('aria-expanded', String(open));
+      });
+      tabs.appendChild(more);
+      document.addEventListener('click', e => { if (!tabs.contains(e.target)) closeMore(); });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMore(); });
+    }
+    nav.appendChild(tabs);
   }
 
   // Each view swap replaces #view's DOM, which drops keyboard and screen
@@ -552,32 +644,51 @@
           · retention target ${Math.round(targetRetention() * 100)}%${
           boosted ? ' · pace boosted to ' + effectiveNewPerDay() + ' new/day' : ''}</div>`
       : '';
-    view.innerHTML = `
-      <div class="home">
-        <p class="sub">${CFG.homeSubtitle}</p>
-        ${banner}
-        <div class="tiles">
+    // Nothing studied and no exam sat: four tiles of zeros say nothing, so
+    // the first visit gets one card that says what pressing Study will do.
+    const firstVisit = studiedCount === 0 && !s.exams.length && !today.reviews;
+    const tests = enabledTests();
+    const top = firstVisit
+      ? `<div class="welcome panel">
+          <h2>Start here</h2>
+          <p>Study gives you ${fresh} new question${fresh === 1 ? '' : 's'} today, explains
+            each answer, and brings a question back just before you would forget it.
+            A few minutes a day is the whole method.</p>
+          ${TESTS.length > 1 ? `<p class="hint">Studying for ${tests.length === TESTS.filter(tst => tst.sections.length).length
+            ? 'every test' : esc(tests.map(tst => tst.name).join(', '))}.
+            <a href="#settings">Choose your tests</a></p>` : ''}
+        </div>`
+      : `<div class="tiles">
           <div class="tile"><div class="big">${due}</div><div>reviews due</div></div>
           <div class="tile"><div class="big">${fresh}</div><div>new today</div></div>
           <div class="tile"><div class="big">${missPool}</div><div>to fix</div></div>
           <div class="tile"><div class="big">${today.reviews}</div><div>done today</div></div>
-        </div>
+        </div>`;
+    const side = readinessBlock();
+    view.innerHTML = `
+      <div class="home${side ? ' split' : ''}">
+        <div class="homemain">
+        <p class="sub">${CFG.homeSubtitle}</p>
+        ${banner}
+        ${top}
         <div class="actions">
           <button class="primary" data-view="study" ${due + fresh ? '' : 'disabled'}>Study (${due + fresh})</button>
-          <button data-view="misses" ${missPool ? '' : 'disabled'}>Practice misses (${missPool})</button>
+          ${missPool ? `<button data-view="misses">Practice misses (${missPool})</button>` : ''}
           <button data-view="exam">Mock exam</button>
           ${starred ? `<button data-view="starred">Starred (${starred})</button>` : ''}
           ${exam && exam.daysLeft <= 5 && studiedCount
             ? '<button data-view="final" class="primary">Final review sweep</button>' : ''}
         </div>
         ${due + fresh === 0 ? extraControls() : ''}
-        ${readinessBlock()}
         ${backupNudge(studiedCount)}
+        </div>
+        ${side ? `<div class="homeside">${side}</div>` : ''}
         <p class="disclaimer">${CFG.disclaimerHTML}</p>
       </div>`;
     view.querySelectorAll('button[data-view]').forEach(b =>
       b.addEventListener('click', () => go(b.dataset.view)));
     wireExtra();
+    wireFocus();
   }
 
   // Spread new cards evenly through the review queue instead of appending
@@ -1402,27 +1513,36 @@
           <div class="tile"><div class="big">${streak}</div><div>day streak</div></div>
         </div>
         ${readinessTable()}
+        <div class="charts">
+        <div class="panel">
         <h3>Reviews, last 30 days <small>${total30} total</small></h3>
-        <div class="history" role="img"
+        ${total30 ? `<div class="history" role="img"
           aria-label="${total30} reviews over the last 30 days, day by day">
           ${hist.map(histBar).join('')}
         </div>
-        <div class="histlabels" aria-hidden="true"><span>30 days ago</span><span>today</span></div>
+        <div class="histlabels" aria-hidden="true"><span>30 days ago</span><span>today</span></div>`
+          : '<p class="hint empty">Nothing yet. Each day you study adds a bar here.</p>'}
+        </div>
+        <div class="panel">
         <h3>Due next 7 days</h3>
-        <div class="forecast">
+        ${forecast.some(n => n) ? `<div class="forecast">
           ${forecast.map((n, i) => `<div class="fcol">
             <div class="fbar" style="height:${Math.round((n / fmax) * 60)}px"></div>
             <div class="fnum">${n}</div><div class="flab">${dayName(i)}</div>
           </div>`).join('')}
+        </div>`
+          : '<p class="hint empty">Nothing scheduled. Questions you study come back here when they are due.</p>'}
+        </div>
         </div>
         <h3>By section</h3>
+        <div class="groups">
         ${sectionGroups(enabledSections()).map(g => {
           // Progress is about the exams being studied for, so this follows the
           // Settings selection rather than listing the whole bank, and stays
           // expanded because the per-section numbers are the point of it.
           const gs = chapterStats(g.sections, s.cards);
           return `<details class="group" open><summary>${esc(g.label)} ${groupSummary(gs)}</summary>
-        <div class="table-scroll"><table>
+        <div class="table-scroll"><table class="stack">
           <tr><th>Section</th><th>Studied</th><th>Accuracy</th><th></th></tr>
           ${g.sections.map(sec => {
             const qs = QUESTION_BANK.filter(q => secKey(q) === sec);
@@ -1433,14 +1553,15 @@
               if (c) { r += c.right; w += c.wrong; }
             });
             const acc = r + w ? Math.round((r / (r + w)) * 100) + '%' : '-';
-            return `<tr><td>${esc(secRef(sec))} ${esc(SECTION_NAMES[sec])}</td>
-              <td>${st}/${qs.length}</td><td>${acc}</td>
+            return `<tr><td class="lead">${esc(secRef(sec))} ${esc(SECTION_NAMES[sec])}</td>
+              <td data-label="Studied">${st}/${qs.length}</td><td data-label="Accuracy">${acc}</td>
               <td><button class="mini" data-focus="${esc(sec)}"
                 aria-label="Study ${esc(secRef(sec))} ${esc(SECTION_NAMES[sec])}">Study</button></td></tr>`;
           }).join('')}
         </table></div>
         </details>`;
         }).join('')}
+        </div>
         ${s.exams.length ? `<h3>Exam history</h3>
         <table>
           <tr><th>Date</th><th>Exam</th><th>Score</th><th>Time</th><th></th></tr>
@@ -1557,20 +1678,26 @@
     view.innerHTML = `
       <div class="settings">
         <h2>Settings</h2>
-        <label>New cards per day
+        <div class="cards">
+        <section class="panel">
+        <h3>Schedule</h3>
+        <div class="field"><label for="newperday">New cards per day</label>
           <input type="number" id="newperday" min="0" max="200" value="${s.settings.newPerDay}">
-        </label>
-        <label>Exam date
-          <input type="date" id="examdate" value="${esc(s.settings.examDate || '')}">
-          <button id="cleardate" ${s.settings.examDate ? '' : 'disabled'}>No exam, just studying</button>
-        </label>
+        </div>
+        <div class="field"><label for="examdate">Exam date</label>
+          <span><input type="date" id="examdate" value="${esc(s.settings.examDate || '')}">
+          <button id="cleardate" ${s.settings.examDate ? '' : 'hidden'}>Clear</button></span>
+        </div>
         <p class="hint" id="paceinfo">${paceInfo()}</p>
-        <label>Theme
+        <h3>Appearance</h3>
+        <div class="field"><label for="theme">Theme</label>
           <select id="theme">
             ${[['system', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) =>
               `<option value="${v}" ${s.settings.theme === v ? 'selected' : ''}>${l}</option>`).join('')}
           </select>
-        </label>
+        </div>
+        </section>
+        <section class="panel tests">
         <h3>Tests I'm studying for</h3>
         <p class="hint">Only checked tests feed the study queue and the mock exam list.
           Progress on unchecked sections is kept, so add endorsements whenever you're ready.</p>
@@ -1595,6 +1722,8 @@
                   tst.note ? ' · ' + esc(tst.note) : ''}</small></span></label>`;
             }).join('')}`).join('')}
         </div>
+        </section>
+        <section class="panel">
         <h3>Data</h3>
         <p class="hint">Everything is stored locally in this browser and never sent to a
           server. Export makes a JSON backup you can import on another device.</p>
@@ -1605,6 +1734,8 @@
           <button id="reset" class="danger">Reset everything</button>
         </div>
         <input type="file" id="importfile" accept=".json" hidden>
+        </section>
+        </div>
       </div>`;
 
     $('#newperday').addEventListener('change', e => {
@@ -1615,7 +1746,7 @@
     $('#examdate').addEventListener('change', e => {
       s.settings.examDate = e.target.value || '';
       Store.save();
-      $('#cleardate').disabled = !s.settings.examDate;
+      $('#cleardate').hidden = !s.settings.examDate;
       $('#paceinfo').textContent = paceInfo();
     });
     $('#theme').addEventListener('change', e => {
@@ -1941,6 +2072,7 @@
     if (!ROUTES.has(a.dataset.view)) { a.remove(); return; }
     a.addEventListener('click', () => go(a.dataset.view));
   });
+  buildNav();
   if (!restoreSession()) render(location.hash.slice(1) || 'home');
 
   // The service worker serves everything cache-first, so after a deploy the
