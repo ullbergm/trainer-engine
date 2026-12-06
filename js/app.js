@@ -2073,6 +2073,9 @@
     a.addEventListener('click', () => go(a.dataset.view));
   });
   buildNav();
+  // Declared before the first render: a page opened or reloaded straight at
+  // #about renders About right here, and About reads the version.
+  let appVersion = '';
   if (!restoreSession()) render(location.hash.slice(1) || 'home');
 
   // The service worker serves everything cache-first, so after a deploy the
@@ -2137,7 +2140,6 @@
 
   // version.txt is written by the deploy workflow from the release tag; absent
   // when running from the filesystem, in which case the footer stays empty.
-  let appVersion = '';
   fetch('version.txt')
     .then(r => (r.ok ? r.text() : null))
     .then(v => {

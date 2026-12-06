@@ -49,6 +49,19 @@ test('index.html boots cold without console errors', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+// A reload, a bookmark or the update prompt lands on whatever view the hash
+// names, and that view then renders during boot, before the rest of the
+// script has run. Every built-in view has to survive being the first one.
+for (const hash of ['study', 'misses', 'exam', 'browse', 'stats', 'settings', 'about']) {
+  test(`index.html opens straight at #${hash}`, async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', err => errors.push(`pageerror: ${err}`));
+    await page.goto(`/index.html#${hash}`);
+    await expect(page.locator('#view')).not.toBeEmpty();
+    expect(errors).toEqual([]);
+  });
+}
+
 // Each entry becomes one chromium screenshot test: the view is reached by
 // hash route, on a fresh profile, at a fixed clock.
 const SHOTS = [
