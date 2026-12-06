@@ -1,0 +1,12 @@
+# Stand-in for an app's release workflow. Nothing runs this: it sits under
+# fixture/, not under the repository's own .github/. An app's release.yml
+# stages the site with tools/stage-site.sh, and tests/validate-bank.js reads
+# both files to check that everything the service worker precaches is staged,
+# so the fixture carries the one line that matters.
+name: Release
+on: workflow_dispatch
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: tools/stage-site.sh

@@ -5,3 +5,6 @@ dist/
 test-results/
 .lighthouseci/
 coverage/
+
+# the fixture app, assembled by tools/build-fixture.sh
+.fixture/

@@ -1,0 +1,73 @@
+/* Fixture theme: plain slate, deliberately flavorless. A real app sets these
+   tokens to carry its exam's look, including the progress-bar texture and
+   marker; the fixture only needs every token the engine stylesheet reads to
+   exist. The dark block appears twice, as in every app: once for system-dark
+   unless overridden to light, once for the explicit dark override. */
+:root {
+  --bg: #f2f4f6;
+  --card: #ffffff;
+  --text: #1c232b;
+  --muted: #5d6b79;
+  --accent: #36536e;
+  --accent-hi: #2a4259;
+  --accent-text: #ffffff;
+  --nav-bg: #36536e;
+  --nav-text: #e8eef4;
+  --accent2: #c9862b;
+  --accent2-text: #2b1a03;
+  --border: #d6dde4;
+  --ok: #178a5c;
+  --ok-bg: #e3f1ea;
+  --bad: #b23a2a;
+  --bad-bg: #f7e9e4;
+  --warn: #b45309;
+  --surface-dark: #232d38;
+  --shadow: 0 1px 2px rgba(16, 28, 42, 0.07), 0 4px 16px rgba(16, 28, 42, 0.05);
+  --track-texture: repeating-linear-gradient(90deg, transparent 0 10px, var(--accent2) 10px 12px);
+  --track-marker: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"><path fill="%23eef3f8" d="M3 2 L15 9 L3 16 Z"/></svg>');
+  --track-marker-clearance: 21px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12171c;
+    --card: #1b232b;
+    --text: #e6ecf2;
+    --muted: #9aa9b8;
+    --accent: #8fb4d6;
+    --accent-hi: #a6c5e2;
+    --accent-text: #0c1a27;
+    --nav-bg: #223445;
+    --nav-text: #dfe8f1;
+    --accent2: #e0a54e;
+    --accent2-text: #2b1a03;
+    --border: #2c3844;
+    --ok: #45c08c;
+    --ok-bg: #142e23;
+    --bad: #f0836c;
+    --bad-bg: #38211b;
+    --warn: #e5a44e;
+    --surface-dark: #0d1216;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.25);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12171c;
+  --card: #1b232b;
+  --text: #e6ecf2;
+  --muted: #9aa9b8;
+  --accent: #8fb4d6;
+  --accent-hi: #a6c5e2;
+  --accent-text: #0c1a27;
+  --nav-bg: #223445;
+  --nav-text: #dfe8f1;
+  --accent2: #e0a54e;
+  --accent2-text: #2b1a03;
+  --border: #2c3844;
+  --ok: #45c08c;
+  --ok-bg: #142e23;
+  --bad: #f0836c;
+  --bad-bg: #38211b;
+  --warn: #e5a44e;
+  --surface-dark: #0d1216;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.25);
+}

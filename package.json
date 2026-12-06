@@ -6,11 +6,15 @@
   "scripts": {
     "lint": "eslint",
     "prepare": "git config core.hooksPath .githooks",
-    "test": "node tests/fsrs-test.js && node tests/readiness-test.js",
-    "test:coverage": "c8 --exclude tests --exclude tools --exclude dist --reporter=text --reporter=text-summary npm test"
+    "test": "node tests/fsrs-test.js && node tests/readiness-test.js && node tests/bank-checks-test.js && npm run test:fixture",
+    "test:fixture": "tools/build-fixture.sh && node .fixture/tests/validate-bank.js",
+    "test:browser": "tools/build-fixture.sh && .fixture/tests/run-browser.sh",
+    "test:coverage": "c8 --exclude tests --exclude tools --exclude dist --exclude .fixture --reporter=text --reporter=text-summary npm test",
+    "serve": "tools/build-fixture.sh && node .fixture/tests/serve.mjs 8090"
   },
   "devDependencies": {
     "@eslint/js": "^10",
+    "@playwright/test": "^1.65.2",
     "c8": "^12",
     "eslint": "^10",
     "globals": "^17"
