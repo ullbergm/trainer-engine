@@ -14,7 +14,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10",
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "c8": "^12",
     "eslint": "^10",
     "globals": "^17"
