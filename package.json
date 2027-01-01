@@ -6,7 +6,7 @@
   "scripts": {
     "lint": "eslint",
     "prepare": "git config core.hooksPath .githooks",
-    "test": "node tests/fsrs-test.js && node tests/readiness-test.js && node tests/bank-checks-test.js && npm run test:fixture",
+    "test": "node tests/fsrs-test.js && node tests/readiness-test.js && node tests/game-rules-test.js && node tests/bank-checks-test.js && npm run test:fixture",
     "test:fixture": "tools/build-fixture.sh && node .fixture/tests/validate-bank.js",
     "test:browser": "tools/build-fixture.sh && .fixture/tests/run-browser.sh",
     "test:coverage": "c8 --exclude tests --exclude tools --exclude dist --exclude .fixture --reporter=text --reporter=text-summary npm test",
