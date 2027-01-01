@@ -60,6 +60,12 @@ An app repo carries only what names its exam:
   runs against a countdown, ends when it reaches zero with the unanswered
   questions marked wrong, and reports the time taken. Readers can turn the
   clock off on the exam screen.
+- **Optional practice rules** — load `js/game-rules.js` to use
+  `globalThis.TrainerGames` for adaptive card ordering, fast-answer checks,
+  review milestones, streak protection, simulated opponents and grouping
+  puzzles. The host supplies records, dates and random rolls. No storage,
+  scheduling or interface changes occur when the file loads. Include it in
+  the app asset list for offline use.
 - **Capability modules** — a script loaded before `js/app.js` may attach
   `self.Problems` (calculation-drill generator) and `self.Calculator`
   (on-screen calculator); without them every drill code path is a no-op.
