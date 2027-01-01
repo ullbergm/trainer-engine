@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.6.0](https://github.com/ullbergm/trainer-engine/compare/v2.5.1...v2.6.0) (2027-01-01)
+
+
+### Features
+
+* add optional game rules for adaptive flashcard practice ([f618779](https://github.com/ullbergm/trainer-engine/commit/f618779b60059e5ba6e38d3bc7100053eeba9fde))
+
 ## [2.5.1](https://github.com/ullbergm/trainer-engine/compare/v2.5.0...v2.5.1) (2026-12-06)
 
 
